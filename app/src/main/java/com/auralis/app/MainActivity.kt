@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
@@ -57,6 +59,7 @@ private fun formatTime(ms: Long): String {
     return "%d:%02d".format(s / 60, s % 60)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AuralisApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -71,6 +74,7 @@ private fun AuralisApp() {
     var template by remember { mutableStateOf(templates.first()) }
     var granted by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
+    var showQueue by remember { mutableStateOf(false) }
 
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
@@ -223,6 +227,9 @@ private fun AuralisApp() {
                         tint = if (repeatAll) MaterialTheme.colorScheme.primary else LocalContentColor.current
                     )
                 }
+                IconButton(onClick = { showQueue = true }) {
+                    Icon(Icons.AutoMirrored.Filled.QueueMusic, "Queue")
+                }
             }
             HorizontalDivider()
 
@@ -265,6 +272,55 @@ private fun AuralisApp() {
                                 c.setMediaItems(filtered.map { it.toMediaItem() }, filtered.indexOf(track), 0L)
                                 c.prepare()
                                 c.play()
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showQueue) {
+        ModalBottomSheet(onDismissRequest = { showQueue = false }) {
+            val c = controller
+            val queue = remember(showQueue, currentId) {
+                c?.let { mc -> List(mc.mediaItemCount) { mc.getMediaItemAt(it) } } ?: emptyList()
+            }
+            Text(
+                "Up next",
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.titleMedium
+            )
+            if (queue.isEmpty()) {
+                Text(
+                    "Nothing queued yet. Pick a song to start.",
+                    Modifier.padding(horizontal = 16.dp, vertical = 24.dp)
+                )
+            } else {
+                LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
+                    itemsIndexed(queue) { index, item ->
+                        val isCurrent = item.mediaId == currentId
+                        ListItem(
+                            headlineContent = {
+                                Text(
+                                    item.mediaMetadata.title?.toString() ?: "Unknown",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = if (isCurrent) MaterialTheme.colorScheme.primary else Color.Unspecified
+                                )
+                            },
+                            supportingContent = {
+                                Text(
+                                    item.mediaMetadata.artist?.toString() ?: "",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            modifier = Modifier.clickable {
+                                c?.seekToDefaultPosition(index)
+                                c?.play()
+                                showQueue = false
                             }
                         )
                     }
