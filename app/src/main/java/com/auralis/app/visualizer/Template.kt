@@ -37,7 +37,7 @@ data class VisualizerTemplate(
 
 object TemplateLoader {
     fun loadAll(context: Context): List<VisualizerTemplate> {
-        val dir = "templates"
+        val dir = "classic-templates"
         val files = context.assets.list(dir).orEmpty().filter { it.endsWith(".json") }.sorted()
         return files.mapNotNull { file ->
             runCatching {

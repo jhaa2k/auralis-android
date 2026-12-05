@@ -218,6 +218,10 @@ private fun AuralisApp(windowInsets: WindowInsetsControllerCompat) {
     DisposableEffect(Unit) { onDispose { engine.release() } }
 
     // Back exits fullscreen instead of closing the app.
+    BackHandler(enabled = !fullscreen && !showQueue) {
+        controller?.pause()
+        (context as? ComponentActivity)?.finish()
+    }
     BackHandler(enabled = fullscreen) { fullscreen = false }
 
     DisposableEffect(fullscreen, windowInsets) {

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_vexo_icon_bed" />
+    <foreground android:drawable="@drawable/ic_vexo_launcher" />
+    <monochrome android:drawable="@drawable/ic_vexo_monochrome" />
+</adaptive-icon>

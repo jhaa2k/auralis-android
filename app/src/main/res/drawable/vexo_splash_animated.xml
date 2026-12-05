@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_vexo_launcher">
+    <target android:name="signal" android:animation="@animator/vexo_splash_trace" />
+    <target android:name="lift" android:animation="@animator/vexo_splash_lift" />
+</animated-vector>

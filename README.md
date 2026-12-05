@@ -1,4 +1,12 @@
-# Auralis
+# Auralis Android
+
+Auralis Studio pairs a Sea Glass interface with a layer-based audio visualizer, presets, projects, and MP4 export. Its original lightweight player is still available from the Studio menu.
+
+- [Control coverage and source provenance](STUDIO_PORT.md)
+- Build debug: `./gradlew :app:assembleDebug` (JDK 21 for these Gradle tasks; Android SDK 36).
+- Supported OS baseline: Android 8.0+ (API 26). Device codec and effects support varies.
+
+## Classic Auralis player
 
 An open-source Android music player with real-time audio visualizers and
 designer-friendly JSON templates.
