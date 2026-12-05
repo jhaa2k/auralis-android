@@ -13,3 +13,7 @@ The editor uses working controls and the render/playback/export engines from the
 The Sea Glass identity uses deep teal, mint, and coral. The original Auralis player, library, templates, and remembered photo remain available in **Studio menu → Classic Auralis player**. The two modes have separate queues; the studio pauses before opening Classic, and Classic pauses when using Back to return. Classic JSON settings are not converted into layer projects.
 
 The existing MIT notice applies to the original Auralis player source. This integration does not declare a new license over Vexo's source, fonts, or third-party dependencies.
+
+## Canvas Desk
+
+Auralis uses its own canvas-first screen. The stage and transport stay visible while the lower dock switches between Layers, Adjust, Looks, and Sound. Landscape uses a separate side-by-side layout. Adjust shows the selected layer’s controls, not one general property wall. All controls opens a separate advanced sheet for the remaining options. Projects, audio processing, and output have dedicated sheets or panels rather than occupying the primary dock.

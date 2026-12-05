@@ -107,7 +107,7 @@ import com.vexo.studio.ui.components.StudioIconButton
 import com.vexo.studio.ui.components.StudioIcons
 import com.vexo.studio.ui.components.studioPaneEnter
 import com.vexo.studio.ui.screens.AudioLibraryScreen
-import com.vexo.studio.ui.screens.EditorScreen
+import com.vexo.studio.ui.screens.AuralisCanvasDesk
 import com.vexo.studio.ui.screens.ExportScreen
 import com.vexo.studio.ui.screens.ProjectsScreen
 import com.vexo.studio.ui.screens.SettingsScreen
@@ -167,8 +167,6 @@ private fun VexoRootApp(vm: StudioViewModel, settings:com.vexo.studio.model.AppS
     val palette = LocalVexoPalette.current
     val uiState by vm.uiState.collectAsState()
     val playback by vm.playbackState.collectAsState()
-    val landscapeStudio=uiState.navDestination==NavDestination.STUDIO && !uiState.isFullscreenPreview && com.vexo.studio.ui.components.StudioLayoutPolicy.landscapeEditor(configuration.screenWidthDp.toFloat(),configuration.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE)
-    var landscapeInspectorVisible by rememberSaveable { mutableStateOf(true) }
     val sceneSnapshot = vm.sceneSnapshot
     val exportState by vm.exportState.collectAsState()
     DisposableEffect(context){
@@ -276,7 +274,7 @@ private fun VexoRootApp(vm: StudioViewModel, settings:com.vexo.studio.model.AppS
         containerColor = if (wallpaper!=null || (settings.glassEnabled)) Color.Transparent else palette.bg,
         contentColor = palette.textPrimary,
         topBar = {
-            if (!uiState.isFullscreenPreview) {
+            if (uiState.navDestination != NavDestination.STUDIO) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -337,7 +335,7 @@ private fun VexoRootApp(vm: StudioViewModel, settings:com.vexo.studio.model.AppS
             }
         },
         bottomBar = {
-            if (!uiState.isFullscreenPreview && !landscapeStudio) {
+            if (uiState.navDestination != NavDestination.STUDIO) {
                 Column(Modifier.navigationBarsPadding().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
                     if (uiState.navDestination != NavDestination.STUDIO && playback.queue.isNotEmpty()) {
                         com.vexo.studio.ui.screens.CompactTransportBar(playback, {vm.playbackController.togglePlayPause()}, {vm.playbackController.previous()}, {vm.playbackController.next()}, {vm.playbackController.seekTo(it)}, {audioPicker.launch(arrayOf("audio/*"))}, Modifier.fillMaxWidth().padding(horizontal=8.dp))
@@ -377,31 +375,30 @@ private fun VexoRootApp(vm: StudioViewModel, settings:com.vexo.studio.model.AppS
                 enabled = uiState.navDestination != NavDestination.STUDIO
             )){
             when (uiState.navDestination) {
-                NavDestination.STUDIO -> Row(Modifier.fillMaxSize()) {
-                    if(landscapeStudio){
-                        LandscapeStudioRail(uiState.studioTab,landscapeInspectorVisible,{landscapeInspectorVisible=!landscapeInspectorVisible},{tab->vm.selectStudioTab(tab);landscapeInspectorVisible=true},vm::navigateTo)
-                    }
-                    Box(Modifier.weight(1f).fillMaxHeight()){
-                    EditorScreen(
-                    vm = vm,
-                    uiState = uiState,
-                    playback = playback,
-                    sceneSnapshot = sceneSnapshot,
-                    settings = settings,
-                    onPickAudio = { audioPicker.launch(arrayOf("audio/*")) },
-                    onPickImage = {
+                NavDestination.STUDIO -> AuralisCanvasDesk(
+                    vm = vm, state = uiState, playback = playback, scene = sceneSnapshot,
+                    settings = settings, export = exportState,
+                    pickAudio = { audioPicker.launch(arrayOf("audio/*")) },
+                    pickImage = {
                         pendingImageProject = uiState.project.id
                         pendingImageLayer = uiState.selectedLayerId
                         pendingImageComposition = uiState.selectedCompositionIndex
                         imagePicker.launch(arrayOf("image/*", "video/*"))
                     },
-                    onImportPreset = { presetImportPicker.launch(arrayOf("application/json", "application/octet-stream", "*/*")) },
-                    onExportPreset = { presetExportPicker.launch(com.vexo.studio.data.VixoFileName.create(uiState.project.name)) },
-                    onSceneGlass={sceneGlass=it},
-                    landscapeInspectorVisible=landscapeInspectorVisible
+                    importLook = { presetImportPicker.launch(arrayOf("application/json", "application/octet-stream", "*/*")) },
+                    exportLook = { presetExportPicker.launch(com.vexo.studio.data.VixoFileName.create(uiState.project.name)) },
+                    pickProject = { projectImportPicker.launch(arrayOf("*/*")) },
+                    exportProject = { id, name ->
+                        exportProjectId = id
+                        projectExportPicker.launch(com.vexo.studio.data.VixoFileName.project(name))
+                    },
+                    pickOutput = { exportDestPicker.launch(com.vexo.studio.export.ExportFileName.normalize(uiState.project.exportSettings.outputFileName)) },
+                    rename = { showRenameProject = true },
+                    classic = {
+                        vm.playbackController.player.pause()
+                        context.startActivity(android.content.Intent(context, com.auralis.app.MainActivity::class.java))
+                    },
                 )
-                    }
-                }
                 NavDestination.PROJECTS -> ProjectsScreen(vm=vm,uiState=uiState,onImportProject={projectImportPicker.launch(arrayOf("*/*"))},onExportProject={id,name->exportProjectId=id;projectExportPicker.launch(com.vexo.studio.data.VixoFileName.project(name))})
                 NavDestination.AUDIO -> AudioLibraryScreen(
                     vm = vm,

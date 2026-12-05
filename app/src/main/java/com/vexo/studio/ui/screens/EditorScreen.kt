@@ -883,10 +883,11 @@ private fun PropertiesTab(
     vm: StudioViewModel,
     uiState: StudioUiState,
     settings: AppSettings,
-    compactLandscape:Boolean=false
+    compactLandscape:Boolean=false,
+    startProvider:Boolean=false
 ) {
     val palette = LocalVexoPalette.current
-    var editTarget by rememberSaveable(uiState.selectedLayerId) { mutableStateOf("LAYER") } // LAYER or PROVIDER
+    var editTarget by rememberSaveable(uiState.selectedLayerId, startProvider) { mutableStateOf(if (startProvider) "PROVIDER" else "LAYER") } // LAYER or PROVIDER
     val sectionSaver = remember {
         listSaver<SnapshotStateMap<String, Boolean>, String>(
             save = { state -> state.filterValues { it }.keys.toList() },
@@ -2626,4 +2627,12 @@ private fun LayerPresetLibrary(vm:StudioViewModel){
         }
     }
     remove?.let{id->AlertDialog(onDismissRequest={remove=null},title={Text("DELETE SAVED PRESET?")},text={Text("Existing project layers will not be affected.")},confirmButton={TextButton(onClick={vm.deleteLayerPreset(id);remove=null}){Text("DELETE")}},dismissButton={TextButton(onClick={remove=null}){Text("CANCEL")}})}
+}
+
+
+@UnstableApi
+@Composable
+internal fun AuralisAdvancedInspector(vm: StudioViewModel, state: StudioUiState, settings: AppSettings,
+                                      modifier: Modifier, audioFirst: Boolean = false) {
+    Box(modifier) { PropertiesTab(vm, state, settings, compactLandscape = true, startProvider = audioFirst) }
 }

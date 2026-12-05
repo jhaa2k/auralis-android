@@ -9,7 +9,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.hasClickAction
 import androidx.lifecycle.ViewModelProvider
 import androidx.media3.common.util.UnstableApi
 import androidx.test.core.app.ActivityScenario
@@ -39,7 +39,7 @@ class AudioFilesGridDeviceTest {
             lateinit var vm: StudioViewModel
             var draftId: String? = null
             try {
-                showTag("navigation_Studio_Layers")
+                showTag("auralis_stage")
                 scenario.onActivity {
                     vm = ViewModelProvider(it)[StudioViewModel::class.java]
                     vm.createNewProject("Workspace card test")
@@ -47,24 +47,19 @@ class AudioFilesGridDeviceTest {
                     draftId = vm.uiState.value.project.id
                     assertTrue(vm.uiState.value.unsaved)
                 }
-                // Open Files through the real Studio menu rather than changing destinations in the VM.
                 compose.onNode(hasContentDescription("Studio menu")).performClick()
-                compose.onNode(hasText("Projects", ignoreCase = true)).performClick()
-                showTag("projects_save_current")
-                compose.onNodeWithTag("projects_save_current").performClick()
+                compose.onNode(hasText("Project library", ignoreCase = true) and hasClickAction()).performClick()
+                compose.waitUntil(15_000) {
+                    runCatching { compose.onNode(hasText("Save current project", ignoreCase = true) and hasClickAction()).assertIsDisplayed() }.isSuccess
+                }
+                compose.onNode(hasText("Save current project", ignoreCase = true) and hasClickAction()).performClick()
                 compose.waitUntil(10_000) {
                     vm.uiState.value.let { !it.unsaved && it.projects.any { p -> p.id == draftId } }
                 }
-
-                compose.onNodeWithTag("navigation_Audio").performClick()
-                showTag("audio_import")
-                val audioGrid = compose.onNodeWithTag("audio_workspace_grid")
-                audioGrid.performScrollToKey("audio-options")
-                compose.onNodeWithTag("audio_play_options").assertIsDisplayed().performClick()
-                audioGrid.performScrollToKey("audio-options-panel")
-                compose.onNodeWithTag("audio_play_options_panel").assertIsDisplayed()
-                audioGrid.performScrollToKey("audio-effects")
-                compose.onNodeWithTag("audio_eq_fx").assertIsDisplayed().performClick()
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                compose.onNodeWithTag("auralis_tool_sound").performClick()
+                showTag("auralis_sound")
+                compose.onNode(hasText("FX and EQ", ignoreCase = true) and hasClickAction()).performClick()
                 compose.waitUntil(15_000) {
                     runCatching { compose.onNode(hasText("Sound Studio", ignoreCase = true)).assertIsDisplayed() }.isSuccess
                 }

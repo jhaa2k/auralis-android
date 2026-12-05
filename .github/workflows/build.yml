@@ -75,4 +75,5 @@ jobs:
             app/build/outputs/androidTest-results/
             emulator-logcat.txt
             instrumentation-output.txt
+            auralis-canvas-preview.png
           if-no-files-found: ignore
