@@ -17,20 +17,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -39,6 +31,11 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import android.content.pm.PackageManager
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -49,24 +46,35 @@ import com.auralis.app.player.PlaybackService
 import com.auralis.app.visualizer.TemplateLoader
 import com.auralis.app.visualizer.VisualizerEngine
 import com.auralis.app.visualizer.VisualizerView
+import com.auralis.app.ui.AuralisStudio
+import com.auralis.app.ui.AuralisTheme
+import com.auralis.app.ui.DeepTide
+import com.auralis.app.ui.StudioTransport
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import kotlin.math.max
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF7C5CFF))) {
-                Surface(Modifier.fillMaxSize(), color = Color(0xFF0B0B14)) { AuralisApp() }
+            AuralisTheme {
+                Surface(Modifier.fillMaxSize(), color = DeepTide) {
+                    AuralisApp(WindowCompat.getInsetsController(window, window.decorView))
+                }
             }
         }
     }
-}
-
-private fun formatTime(ms: Long): String {
-    val s = (ms / 1000).coerceAtLeast(0)
-    return "%d:%02d".format(s / 60, s % 60)
 }
 
 /** Loads a gallery image, downsampled so huge photos do not exhaust memory. */
@@ -99,7 +107,7 @@ private fun saveBackground(context: Context, image: ImageBitmap) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AuralisApp() {
+private fun AuralisApp(windowInsets: WindowInsetsControllerCompat) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("auralis", Context.MODE_PRIVATE) }
     val repo = remember { MusicRepository(context) }
@@ -113,10 +121,21 @@ private fun AuralisApp() {
     var template by remember {
         mutableStateOf(templates.firstOrNull { it.name == prefs.getString("template", null) } ?: templates.first())
     }
-    var granted by remember { mutableStateOf(false) }
-    var fullscreen by remember { mutableStateOf(false) }
-    var showQueue by remember { mutableStateOf(false) }
-    var bgImage by remember { mutableStateOf<ImageBitmap?>(loadSavedBackground(context)) }
+    val readPermission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+    fun isGranted(permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    var granted by remember { mutableStateOf(isGranted(readPermission)) }
+    var captureGranted by remember { mutableStateOf(isGranted(Manifest.permission.RECORD_AUDIO)) }
+    var libraryLoading by remember { mutableStateOf(granted) }
+    var fullscreen by rememberSaveable { mutableStateOf(false) }
+    var showQueue by rememberSaveable { mutableStateOf(false) }
+    var bgImage by remember { mutableStateOf<ImageBitmap?>(null) }
+    val scope = rememberCoroutineScope()
+    val backgroundWrites = remember { Mutex() }
+    var bgAction by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        val saved = withContext(Dispatchers.IO) { loadSavedBackground(context) }
+        if (bgAction == 0) bgImage = saved
+    }
 
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
@@ -125,44 +144,47 @@ private fun AuralisApp() {
     var shuffleOn by remember { mutableStateOf(false) }
     var repeatAll by remember { mutableStateOf(false) }
 
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var queueVersion by remember { mutableIntStateOf(0) }
     val filtered = remember(tracks, query) {
         if (query.isBlank()) tracks
         else tracks.filter { it.title.contains(query, ignoreCase = true) || it.artist.contains(query, ignoreCase = true) }
     }
 
-    val permissions = remember {
-        buildList {
-            if (Build.VERSION.SDK_INT >= 33) {
-                add(Manifest.permission.READ_MEDIA_AUDIO)
-                add(Manifest.permission.POST_NOTIFICATIONS)
-            } else add(Manifest.permission.READ_EXTERNAL_STORAGE)
-            add(Manifest.permission.RECORD_AUDIO) // required by the Visualizer API
-        }.toTypedArray()
-    }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-        granted = r.entries.firstOrNull { it.key.contains("READ_") }?.value ?: false
-    }
+    val libraryPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+    val visualizerPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { captureGranted = it }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
-            loadBitmap(context, uri)?.let {
-                bgImage = it
-                saveBackground(context, it)
+            val generation = ++bgAction
+            scope.launch {
+                val chosen = withContext(Dispatchers.IO) { loadBitmap(context, uri) }
+                if (generation == bgAction && chosen != null) {
+                    bgImage = chosen
+                    backgroundWrites.withLock {
+                        if (generation == bgAction) withContext(Dispatchers.IO) { saveBackground(context, chosen) }
+                    }
+                }
             }
         }
     }
-    LaunchedEffect(Unit) { launcher.launch(permissions) }
-    LaunchedEffect(granted) { if (granted) tracks = repo.loadTracks() }
+    LaunchedEffect(granted) {
+        libraryLoading = granted
+        tracks = if (granted) {
+            try { repo.loadTracks() } catch (_: SecurityException) { emptyList() }
+        } else emptyList()
+        libraryLoading = false
+    }
 
     // Connect to the playback service.
     DisposableEffect(Unit) {
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
         future.addListener({
-            val c = future.get()
+            val c = runCatching { future.get() }.getOrNull() ?: return@addListener
             c.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
                 override fun onMediaItemTransition(item: MediaItem?, reason: Int) { currentId = item?.mediaId }
+                override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) { queueVersion++ }
                 override fun onShuffleModeEnabledChanged(enabled: Boolean) { shuffleOn = enabled }
                 override fun onRepeatModeChanged(repeatMode: Int) { repeatAll = repeatMode == Player.REPEAT_MODE_ALL }
             })
@@ -192,170 +214,87 @@ private fun AuralisApp() {
 
     // Attach the visualizer to the player's audio session.
     val sessionId by PlaybackService.audioSessionId.collectAsState()
-    LaunchedEffect(sessionId, granted) { if (granted) engine.attach(sessionId) }
+    LaunchedEffect(sessionId, captureGranted) { if (captureGranted) engine.attach(sessionId) else engine.release() }
     DisposableEffect(Unit) { onDispose { engine.release() } }
 
     // Back exits fullscreen instead of closing the app.
     BackHandler(enabled = fullscreen) { fullscreen = false }
 
+    DisposableEffect(fullscreen, windowInsets) {
+        if (fullscreen) {
+            windowInsets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            windowInsets.hide(WindowInsetsCompat.Type.systemBars())
+        } else windowInsets.show(WindowInsetsCompat.Type.systemBars())
+        onDispose { if (fullscreen) windowInsets.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+
     if (fullscreen) {
-        Box(Modifier.fillMaxSize().clickable { fullscreen = false }) {
+        Box(Modifier.fillMaxSize()) {
             VisualizerView(template, engine, background = bgImage)
+            FilledIconButton(
+                onClick = { fullscreen = false },
+                modifier = Modifier.align(Alignment.TopEnd).displayCutoutPadding().padding(12.dp),
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = DeepTide, contentColor = Color.White)
+            ) { Icon(Icons.Filled.FullscreenExit, "Exit fullscreen") }
         }
     } else {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Box(Modifier.fillMaxWidth().height(260.dp).clickable { fullscreen = true }) {
-                VisualizerView(template, engine, background = bgImage)
-            }
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(templates) { t ->
-                    FilterChip(
-                        selected = t == template,
-                        onClick = {
-                            template = t
-                            prefs.edit().putString("template", t.name).apply()
-                        },
-                        label = { Text(t.name) }
-                    )
-                }
-                item {
-                    AssistChip(
-                        onClick = {
-                            imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                        label = { Text(if (bgImage == null) "Background" else "Change background") }
-                    )
-                }
-                if (bgImage != null) {
-                    item {
-                        AssistChip(
-                            onClick = {
-                                bgImage = null
-                                backgroundFile(context).delete()
-                            },
-                            label = { Text("Clear") }
-                        )
+        val c = controller
+        val metadata = c?.currentMediaItem?.mediaMetadata
+        AuralisStudio(
+            active = template, templates = templates, engine = engine,
+            background = bgImage, hasCapture = captureGranted,
+            transport = StudioTransport(
+                title = metadata?.title?.toString() ?: "Nothing playing",
+                artist = metadata?.artist?.toString() ?: "Choose a song in Music",
+                playing = isPlaying, hasTrack = c?.currentMediaItem != null,
+                shuffle = shuffleOn, repeat = repeatAll,
+                position = if (seeking) seekValue.toLong() else positionMs, duration = durationMs,
+                canPrevious = c?.hasPreviousMediaItem() == true, canNext = c?.hasNextMediaItem() == true,
+                onSeekChange = { seeking = true; seekValue = it },
+                onSeekFinish = {
+                    if (seeking) {
+                        c?.seekTo(seekValue.toLong())
+                        positionMs = seekValue.toLong()
+                        seeking = false
                     }
-                }
-            }
-
-            val current = tracks.firstOrNull { it.id.toString() == currentId }
-            val title = current?.let { "${it.title} \u00B7 ${it.artist}" } ?: "Pick a song"
-            Text(
-                title,
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium
-            )
-
-            Slider(
-                value = if (seeking) seekValue else positionMs.toFloat().coerceAtMost(durationMs.coerceAtLeast(1L).toFloat()),
-                onValueChange = { seeking = true; seekValue = it },
-                onValueChangeFinished = {
-                    controller?.seekTo(seekValue.toLong())
-                    positionMs = seekValue.toLong()
-                    seeking = false
                 },
-                valueRange = 0f..durationMs.coerceAtLeast(1L).toFloat(),
-                enabled = durationMs > 0,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(formatTime(if (seeking) seekValue.toLong() else positionMs), style = MaterialTheme.typography.labelSmall)
-                Text(formatTime(durationMs), style = MaterialTheme.typography.labelSmall)
-            }
-
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                IconButton(onClick = { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }) {
-                    Icon(
-                        Icons.Filled.Shuffle, "Shuffle",
-                        tint = if (shuffleOn) MaterialTheme.colorScheme.primary else LocalContentColor.current
-                    )
-                }
-                IconButton(onClick = { controller?.seekToPreviousMediaItem() }) {
-                    Icon(Icons.Filled.SkipPrevious, "Previous")
-                }
-                IconButton(onClick = { controller?.let { if (it.isPlaying) it.pause() else it.play() } }) {
-                    Icon(if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play or pause")
-                }
-                IconButton(onClick = { controller?.seekToNextMediaItem() }) {
-                    Icon(Icons.Filled.SkipNext, "Next")
-                }
-                IconButton(onClick = {
-                    controller?.let {
-                        it.repeatMode = if (it.repeatMode == Player.REPEAT_MODE_ALL) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ALL
-                    }
-                }) {
-                    Icon(
-                        Icons.Filled.Repeat, "Repeat",
-                        tint = if (repeatAll) MaterialTheme.colorScheme.primary else LocalContentColor.current
-                    )
-                }
-                IconButton(onClick = { showQueue = true }) {
-                    Icon(Icons.AutoMirrored.Filled.QueueMusic, "Queue")
-                }
-            }
-            HorizontalDivider()
-
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                singleLine = true,
-                placeholder = { Text("Search songs or artists") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-            )
-
-            if (filtered.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        when {
-                            !granted -> "Allow audio access to see your music"
-                            tracks.isEmpty() -> "No music found on this device"
-                            else -> "No songs match your search"
-                        }
-                    )
-                }
-            } else {
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                    items(filtered, key = { it.id }) { track ->
-                        val isCurrent = track.id.toString() == currentId
-                        ListItem(
-                            headlineContent = {
-                                Text(
-                                    track.title,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = if (isCurrent) MaterialTheme.colorScheme.primary else Color.Unspecified
-                                )
-                            },
-                            supportingContent = { Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            modifier = Modifier.clickable {
-                                val c = controller ?: return@clickable
-                                c.setMediaItems(filtered.map { it.toMediaItem() }, filtered.indexOf(track), 0L)
-                                c.prepare()
-                                c.play()
-                            }
-                        )
+                onPlay = { c?.let { if (it.isPlaying) it.pause() else it.play() } },
+                onPrevious = { c?.seekToPreviousMediaItem() },
+                onNext = { c?.seekToNextMediaItem() },
+                onShuffle = { c?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } },
+                onRepeat = { c?.let { it.repeatMode = if (repeatAll) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ALL } },
+                onQueue = { showQueue = true },
+            ),
+            libraryAccess = granted, libraryLoading = libraryLoading, tracks = filtered,
+            totalTracks = tracks.size, currentId = currentId, query = query, onQuery = { query = it },
+            onTemplate = { template = it; prefs.edit().putString("template", it.name).apply() },
+            onBackground = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onClear = {
+                val generation = ++bgAction
+                bgImage = null
+                scope.launch {
+                    backgroundWrites.withLock {
+                        if (generation == bgAction) withContext(Dispatchers.IO) { backgroundFile(context).delete() }
                     }
                 }
+            },
+            onLibraryAccess = { libraryPermission.launch(readPermission) },
+            onCaptureAccess = { visualizerPermission.launch(Manifest.permission.RECORD_AUDIO) },
+            onFullscreen = { fullscreen = true },
+            onTrack = { track ->
+                c?.let {
+                    it.setMediaItems(filtered.map(Track::toMediaItem), filtered.indexOf(track), 0L)
+                    it.prepare()
+                    it.play()
+                }
             }
-        }
+        )
     }
 
     if (showQueue) {
         ModalBottomSheet(onDismissRequest = { showQueue = false }) {
             val c = controller
-            val queue = remember(showQueue, currentId) {
+            val queue = remember(showQueue, currentId, queueVersion, controller) {
                 c?.let { mc -> List(mc.mediaItemCount) { mc.getMediaItemAt(it) } } ?: emptyList()
             }
             Text(

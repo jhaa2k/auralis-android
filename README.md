@@ -8,7 +8,7 @@ designer-friendly JSON templates.
 - Plays music from your device (Media3 / ExoPlayer, background playback, media notification)
 - Live visualizers: bars, waveform and radial ring, driven by the player's audio session
 - Templates are plain JSON in `app/src/main/assets/templates/`, so you can add looks without code
-- Jetpack Compose UI, dark by default
+- Sea Glass dark theme with compact preset previews, a separate searchable Music tab, portrait and split landscape layouts
 
 ## Build
 
@@ -16,8 +16,9 @@ designer-friendly JSON templates.
 2. Let it sync (it creates the Gradle wrapper for you).
 3. Run on a device or emulator with Android 8.0+ (API 26).
 
-Grant the audio and microphone permissions on first launch. The microphone
-permission is required by Android's `Visualizer` API; Auralis does not record audio.
+In **Music**, allow access to scan local songs. In **Looks**, allow sound-reactive
+visuals when you want the canvas to respond to playback. Android’s `Visualizer`
+API requires microphone permission even though Auralis does not record audio.
 
 ## Make your own template
 
