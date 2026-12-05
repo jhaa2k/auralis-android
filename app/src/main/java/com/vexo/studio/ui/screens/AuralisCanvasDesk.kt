@@ -1,6 +1,8 @@
 package com.vexo.studio.ui.screens
 
 import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -26,9 +28,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,13 +80,11 @@ internal fun AuralisCanvasDesk(
     val colors = LocalVexoPalette.current
     var toolName by rememberSaveable { mutableStateOf(DeskTool.LAYERS.name) }
     var sheet by rememberSaveable { mutableStateOf("") }
-    var menu by remember { mutableStateOf(false) }
     val chooseTool: (DeskTool) -> Unit = { toolName = it.name }
     val active = DeskTool.valueOf(toolName)
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val comp = state.project.compositions.firstOrNull { it.index == state.selectedCompositionIndex }
     val layer = comp?.layers?.firstOrNull { it.common.id == state.selectedLayerId }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     if (state.isFullscreenPreview) {
         FullscreenPlayback(vm, state, playback, scene, settings, pickAudio) {
             DeskInspector(vm, state, layer, pickImage, null, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp))
@@ -90,7 +94,8 @@ internal fun AuralisCanvasDesk(
     MaterialTheme(typography = deskTypography, colorScheme = MaterialTheme.colorScheme) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().testTag("auralis_canvas_desk")) {
             val layered = landscape && maxWidth >= 600.dp
-            Column(Modifier.fillMaxSize().padding(horizontal = if (layered) 12.dp else 16.dp)) {
+            Column(Modifier.fillMaxSize().padding(horizontal = if (layered) 12.dp else 16.dp)
+                .then(if (sheet.isNotEmpty()) Modifier.clearAndSetSemantics {} else Modifier)) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Auralis", style = MaterialTheme.typography.headlineSmall, color = colors.textPrimary)
@@ -98,15 +103,7 @@ internal fun AuralisCanvasDesk(
                             color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.clickable(onClickLabel = "Rename project", onClick = rename))
                     }
-                    Box {
-                        DeskIcon(Icons.Default.MoreHoriz,"Studio menu") { menu = true }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text("Save project") }, onClick = { menu = false; vm.saveCurrentProject() })
-                            DropdownMenuItem(text = { Text("Project library") }, onClick = { menu = false; sheet = "Projects" })
-                            DropdownMenuItem(text = { Text("Session settings") }, onClick = { menu = false; sheet = "Session" })
-                            DropdownMenuItem(text = { Text("Classic Auralis player") }, onClick = { menu = false; classic() })
-                        }
-                    }
+                    DeskIcon(Icons.Default.MoreHoriz, "Studio menu") { sheet = "Studio menu" }
                     FilledTonalButton(onClick = { sheet = "Output" }, modifier = Modifier.testTag("auralis_output"),
                         colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.accent, contentColor = colors.accentOn)) {
                         Text(if (export.isRunning) "Rendering" else "Export", maxLines = 1)
@@ -141,95 +138,120 @@ internal fun AuralisCanvasDesk(
                     workbench(Modifier.weight(1.38f))
                 }
             }
-        }
-        if (sheet.isNotEmpty()) {
-            ModalBottomSheet(onDismissRequest = { sheet = "" }, sheetState = sheetState, containerColor = colors.panel) {
-                val close: () -> Unit = { sheet = "" }
-                Column(Modifier.fillMaxWidth().heightIn(max = 510.dp).padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
-                    Text(sheet, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 10.dp))
-                    when (sheet) {
-                        "Canvas" -> Column(Modifier.verticalScroll(rememberScrollState())) {
-                            AspectRatioPreset.entries.forEach { ratio ->
-                                DeskLine(ratio.label, if (ratio == state.project.canvas.aspectRatio) "Selected" else null, Icons.Outlined.AspectRatio) {
-                                    vm.setAspectRatio(ratio); close()
-                                }
-                            }
-                            DeskLine("Reset view", null, Icons.Outlined.CenterFocusStrong) { vm.resetPreviewCamera(); close() }
-                            DeskLine("Safe area", if (state.project.canvas.showSafeAreaGuides) "On" else "Off", Icons.Outlined.GridOn) { vm.toggleSafeAreaGuides() }
+            if (sheet.isNotEmpty()) {
+                DeskSheet(sheet, onDismiss = { sheet = "" }) {
+                    val close: () -> Unit = { sheet = "" }
+                    Column(Modifier.fillMaxWidth().heightIn(max = 510.dp).padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(sheet, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                            DeskIcon(Icons.Default.Close, "Close panel", onClick = close)
                         }
-                        "Add layer" -> Column(Modifier.verticalScroll(rememberScrollState())) {
-                            LayerType.entries.forEach { type ->
-                                DeskLine(type.label, "Layer", Icons.Outlined.Add) {
-                                    vm.addLayer(type); chooseTool(DeskTool.ADJUST); close()
-                                }
+                        when (sheet) {
+                            "Studio menu" -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                                DeskLine("Save project", null, Icons.Outlined.Save) { vm.saveCurrentProject(); close() }
+                                DeskLine("Project library", null, Icons.Outlined.FolderOpen) { sheet = "Projects" }
+                                DeskLine("Session settings", null, Icons.Outlined.Settings) { sheet = "Session" }
+                                DeskLine("Classic Auralis player", null, Icons.Outlined.MusicNote) { close(); classic() }
                             }
-                            if (layer != null && !layer.common.locked && layer.common.visible) {
-                                Text("Creative effects", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
-                                CreativeLayerEffect.entries.forEach { effect ->
-                                    DeskLine(effect.label, effect.hint, Icons.Outlined.AutoAwesome) {
-                                        if (vm.addCreativeLayerEffect(effect)) { chooseTool(DeskTool.ADJUST); close() }
+                            "Canvas" -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                                AspectRatioPreset.entries.forEach { ratio ->
+                                    DeskLine(ratio.label, if (ratio == state.project.canvas.aspectRatio) "Selected" else null, Icons.Outlined.AspectRatio) {
+                                        vm.setAspectRatio(ratio); close()
                                     }
                                 }
-                                DeskLine("Glow", null, Icons.Outlined.Flare) { vm.addGlowLayer(); chooseTool(DeskTool.ADJUST); close() }
+                                DeskLine("Reset view", null, Icons.Outlined.CenterFocusStrong) { vm.resetPreviewCamera(); close() }
+                                DeskLine("Safe area", if (state.project.canvas.showSafeAreaGuides) "On" else "Off", Icons.Outlined.GridOn) { vm.toggleSafeAreaGuides() }
                             }
-                        }
-                        "All controls" -> AuralisAdvancedInspector(vm, state, settings, Modifier.height(390.dp))
-                        "Audio routing" -> AuralisAdvancedInspector(vm, state, settings, Modifier.height(390.dp), true)
-                        "Audio FX" -> Box(Modifier.height(380.dp)) { SoundEffectsPanel(vm, close) }
-                        "Projects" -> Column(Modifier.verticalScroll(rememberScrollState())) {
-                            DeskLine("Save current project", if (state.unsaved) "Unsaved changes" else "Saved", Icons.Outlined.Save) { vm.saveCurrentProject() }
-                            DeskLine("New project", null, Icons.Outlined.Add) { vm.createNewProject("Untitled"); close() }
-                            DeskLine("Import project", ".vexo", Icons.Outlined.FolderOpen) { close(); pickProject() }
-                            state.projects.forEach { p ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.weight(1f)) { DeskLine(p.name, null, Icons.Outlined.Folder) { vm.openProject(p.id); close() } }
-                                    DeskIcon(Icons.Outlined.Share, "Back up ${p.name}") { close(); exportProject(p.id, p.name) }
+                            "Add layer" -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                                LayerType.entries.forEach { type ->
+                                    DeskLine(type.label, "Layer", Icons.Outlined.Add) {
+                                        vm.addLayer(type); chooseTool(DeskTool.ADJUST); close()
+                                    }
+                                }
+                                if (layer != null && !layer.common.locked && layer.common.visible) {
+                                    Text("Creative effects", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp))
+                                    CreativeLayerEffect.entries.forEach { effect ->
+                                        DeskLine(effect.label, effect.hint, Icons.Outlined.AutoAwesome) {
+                                            if (vm.addCreativeLayerEffect(effect)) { chooseTool(DeskTool.ADJUST); close() }
+                                        }
+                                    }
+                                    DeskLine("Glow", null, Icons.Outlined.Flare) { vm.addGlowLayer(); chooseTool(DeskTool.ADJUST); close() }
                                 }
                             }
-                        }
-                        "Session" -> Column(Modifier.verticalScroll(rememberScrollState())) {
-                            DeskLine("Safe area guides", if (state.project.canvas.showSafeAreaGuides) "On" else "Off", Icons.Outlined.GridOn) {
-                                vm.toggleSafeAreaGuides()
-                            }
-                            Text("Preview speed", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf(15, 24, 30, 60).forEach { fps ->
-                                    FilterChip(settings.previewFps == fps, { vm.updateSettings { it.copy(previewFps = fps) } }, { Text("$fps") })
+                            "All controls" -> AuralisAdvancedInspector(vm, state, settings, Modifier.height(390.dp))
+                            "Audio routing" -> AuralisAdvancedInspector(vm, state, settings, Modifier.height(390.dp), true)
+                            "Audio FX" -> Box(Modifier.height(380.dp)) { SoundEffectsPanel(vm, close) }
+                            "Projects" -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                                DeskLine("Save current project", if (state.unsaved) "Unsaved changes" else "Saved", Icons.Outlined.Save) { vm.saveCurrentProject() }
+                                DeskLine("New project", null, Icons.Outlined.Add) { vm.createNewProject("Untitled"); close() }
+                                DeskLine("Import project", ".vexo", Icons.Outlined.FolderOpen) { close(); pickProject() }
+                                state.projects.forEach { p ->
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(Modifier.weight(1f)) { DeskLine(p.name, null, Icons.Outlined.Folder) { vm.openProject(p.id); close() } }
+                                        DeskIcon(Icons.Outlined.Share, "Back up ${p.name}") { close(); exportProject(p.id, p.name) }
+                                    }
                                 }
                             }
-                            DeskLine("Appearance and device settings", null, Icons.Outlined.Settings) { close(); vm.navigateTo(NavDestination.SETTINGS) }
-                        }
-                        "Output" -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("MP4 · ${state.project.canvas.aspectRatio.label}", color = colors.textSecondary)
-                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                VideoResolution.entries.forEach { res ->
-                                    FilterChip(selected = state.project.exportSettings.resolution == res,
-                                        onClick = { vm.updateExportSettings { it.copy(resolution = res) } },
-                                        label = { Text(res.label) })
+                            "Session" -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                                DeskLine("Safe area guides", if (state.project.canvas.showSafeAreaGuides) "On" else "Off", Icons.Outlined.GridOn) {
+                                    vm.toggleSafeAreaGuides()
                                 }
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                listOf(24, 30, 60).forEach { fps ->
-                                    FilterChip(state.project.exportSettings.fps == fps, { vm.updateExportSettings { it.copy(fps = fps) } }, { Text("$fps fps") })
+                                Text("Preview speed", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(15, 24, 30, 60).forEach { fps ->
+                                        FilterChip(settings.previewFps == fps, { vm.updateSettings { it.copy(previewFps = fps) } }, { Text("$fps") })
+                                    }
                                 }
+                                DeskLine("Appearance and device settings", null, Icons.Outlined.Settings) { close(); vm.navigateTo(NavDestination.SETTINGS) }
                             }
-                            DeskLine("Choose destination", if (state.project.exportSettings.customOutputUri == null) "Movies/Auralis" else "Custom file", Icons.Outlined.FolderOpen, pickOutput)
-                            if (export.isRunning) {
-                                LinearProgressIndicator(progress = { export.progress.coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth())
-                                Text(export.statusText)
-                                OutlinedButton(vm::cancelVideoExport) { Text("Cancel render") }
-                            } else {
-                                export.errorMessage?.let { Text(it, color = colors.danger) }
-                                if (export.publishedUri != null) Text("Video saved", color = colors.accent)
-                                if (playback.queue.isEmpty()) Text("Add a track in Sound to export video.")
-                                Button(onClick = { vm.startVideoExport() }, enabled = playback.queue.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Render MP4") }
+                            "Output" -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("MP4 · ${state.project.canvas.aspectRatio.label}", color = colors.textSecondary)
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    VideoResolution.entries.forEach { res ->
+                                        FilterChip(selected = state.project.exportSettings.resolution == res,
+                                            onClick = { vm.updateExportSettings { it.copy(resolution = res) } },
+                                            label = { Text(res.label) })
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    listOf(24, 30, 60).forEach { fps ->
+                                        FilterChip(state.project.exportSettings.fps == fps, { vm.updateExportSettings { it.copy(fps = fps) } }, { Text("$fps fps") })
+                                    }
+                                }
+                                DeskLine("Choose destination", if (state.project.exportSettings.customOutputUri == null) "Movies/Auralis" else "Custom file", Icons.Outlined.FolderOpen, pickOutput)
+                                if (export.isRunning) {
+                                    LinearProgressIndicator(progress = { export.progress.coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth())
+                                    Text(export.statusText)
+                                    OutlinedButton(vm::cancelVideoExport) { Text("Cancel render") }
+                                } else {
+                                    export.errorMessage?.let { Text(it, color = colors.danger) }
+                                    if (export.publishedUri != null) Text("Video saved", color = colors.accent)
+                                    if (playback.queue.isEmpty()) Text("Add a track in Sound to export video.")
+                                    Button(onClick = { vm.startVideoExport() }, enabled = playback.queue.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Render MP4") }
+                                }
+                                TextButton(onClick = { close(); vm.navigateTo(NavDestination.EXPORT) }) { Text("Advanced export settings") }
                             }
-                            TextButton(onClick = { close(); vm.navigateTo(NavDestination.EXPORT) }) { Text("Advanced export settings") }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DeskSheet(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val p = LocalVexoPalette.current
+    val dismiss by rememberUpdatedState(onDismiss)
+    BackHandler(onBack = onDismiss)
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .62f))
+            .pointerInput(Unit) { detectTapGestures { dismiss() } })
+        Surface(Modifier.align(Alignment.BottomCenter).widthIn(max = 620.dp).fillMaxWidth()
+            .semantics { paneTitle = title }
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
+            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp), color = p.panel,
+            border = BorderStroke(1.dp, p.border.copy(alpha = .65f)), content = content)
     }
 }
 
@@ -276,6 +298,7 @@ private fun DeskStage(
     }
 }
 
+@UnstableApi
 @Composable
 private fun DeskRender(vm: StudioViewModel, ratio: AspectRatioPreset, scene: StateFlow<RenderSceneSnapshot?>,
                        settings: AppSettings, playing: Boolean) {
@@ -302,6 +325,7 @@ private fun DeskDock(active: DeskTool, select: (DeskTool) -> Unit) {
     }
 }
 
+@UnstableApi
 @Composable
 private fun DeskLayers(vm: StudioViewModel, state: StudioUiState, comp: CompositionNode?, selected: LayerNode?,
                        onAdjust: () -> Unit, onAdd: () -> Unit) {
@@ -494,6 +518,7 @@ private fun DeskInspector(
 private data class DeskProperty(val name: String, val value: Float, val min: Float, val max: Float, val step: Float,
                                 val unit: String, val edit: (Float) -> Unit)
 
+@UnstableApi
 @Composable
 private fun DeskLooks(vm: StudioViewModel, importLook: () -> Unit, exportLook: () -> Unit) {
     val p = LocalVexoPalette.current
@@ -502,6 +527,21 @@ private fun DeskLooks(vm: StudioViewModel, importLook: () -> Unit, exportLook: (
     val saved by vm.savedPresets.collectAsState()
     val legacy = remember(vm) { vm.availableTemplates() }
     val looks = if (collection == "Legacy") legacy else ModernDefaultPresets.designs
+    preview?.let { look ->
+        BackHandler { preview = null }
+        ElevatedCard(Modifier.fillMaxWidth().testTag("auralis_looks")) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(look.name, style = MaterialTheme.typography.titleMedium)
+                Text("Apply this editable look. Your song and canvas ratio stay the same.",
+                    style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton({ preview = null }) { Text("Cancel") }
+                    FilledTonalButton({ vm.applyPreset(look); preview = null }) { Text("Apply look") }
+                }
+            }
+        }
+        return
+    }
     LazyColumn(Modifier.fillMaxSize().testTag("auralis_looks"), verticalArrangement = Arrangement.spacedBy(4.dp),
         contentPadding = PaddingValues(bottom = 10.dp)) {
         item {
@@ -532,12 +572,6 @@ private fun DeskLooks(vm: StudioViewModel, importLook: () -> Unit, exportLook: (
                 }
             }
         }
-    }
-    preview?.let { look ->
-        AlertDialog(onDismissRequest = { preview = null }, title = { Text(look.name) },
-            text = { Text("Apply this editable look. Your song and canvas ratio stay the same.") },
-            confirmButton = { TextButton({ vm.applyPreset(look); preview = null }) { Text("Apply look") } },
-            dismissButton = { TextButton({ preview = null }) { Text("Cancel") } })
     }
 }
 

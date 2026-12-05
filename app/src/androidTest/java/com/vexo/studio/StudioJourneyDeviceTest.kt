@@ -60,7 +60,7 @@ class StudioJourneyDeviceTest {
         writeTone(wav)
         try{
             ActivityScenario.launch(MainActivity::class.java).use{
-                await("Studio did not load",30000L){visible("Studio Layers")}
+                await("Studio did not load",30000L){visible("Add layer")}
                 inst.runOnMainSync{
                     app.playbackController.clearQueue()
                     app.playbackController.importTracks(listOf(Uri.fromFile(wav)),playFirstImmediately=true)

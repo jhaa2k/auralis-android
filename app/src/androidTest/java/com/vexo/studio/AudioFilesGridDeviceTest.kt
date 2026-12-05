@@ -48,7 +48,9 @@ class AudioFilesGridDeviceTest {
                     assertTrue(vm.uiState.value.unsaved)
                 }
                 compose.onNode(hasContentDescription("Studio menu")).performClick()
-                compose.onNode(hasText("Project library", ignoreCase = true) and hasClickAction()).performClick()
+                val library = compose.onNode(hasText("Project library", ignoreCase = true) and hasClickAction())
+                compose.waitUntil(15_000) { runCatching { library.assertIsDisplayed() }.isSuccess }
+                library.performClick()
                 compose.waitUntil(15_000) {
                     runCatching { compose.onNode(hasText("Save current project", ignoreCase = true) and hasClickAction()).assertIsDisplayed() }.isSuccess
                 }
@@ -56,7 +58,7 @@ class AudioFilesGridDeviceTest {
                 compose.waitUntil(10_000) {
                     vm.uiState.value.let { !it.unsaved && it.projects.any { p -> p.id == draftId } }
                 }
-                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                compose.onNode(hasContentDescription("Close panel")).performClick()
                 compose.onNodeWithTag("auralis_tool_sound").performClick()
                 showTag("auralis_sound")
                 compose.onNode(hasText("FX and EQ", ignoreCase = true) and hasClickAction()).performClick()
