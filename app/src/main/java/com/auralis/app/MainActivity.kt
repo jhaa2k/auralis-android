@@ -3,6 +3,7 @@ package com.auralis.app
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
@@ -34,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,6 +50,7 @@ import com.auralis.app.visualizer.TemplateLoader
 import com.auralis.app.visualizer.VisualizerEngine
 import com.auralis.app.visualizer.VisualizerView
 import kotlinx.coroutines.delay
+import java.io.File
 import kotlin.math.max
 
 class MainActivity : ComponentActivity() {
@@ -78,10 +81,27 @@ private fun loadBitmap(context: Context, uri: Uri): ImageBitmap? = runCatching {
     }
 }.getOrNull()
 
+// The chosen background is copied into app storage so it survives restarts.
+private fun backgroundFile(context: Context) = File(context.filesDir, "background.jpg")
+
+private fun loadSavedBackground(context: Context): ImageBitmap? = runCatching {
+    val f = backgroundFile(context)
+    if (f.exists()) BitmapFactory.decodeFile(f.path)?.asImageBitmap() else null
+}.getOrNull()
+
+private fun saveBackground(context: Context, image: ImageBitmap) {
+    runCatching {
+        backgroundFile(context).outputStream().use {
+            image.asAndroidBitmap().compress(Bitmap.CompressFormat.JPEG, 90, it)
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AuralisApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = remember { context.getSharedPreferences("auralis", Context.MODE_PRIVATE) }
     val repo = remember { MusicRepository(context) }
     val templates = remember { TemplateLoader.loadAll(context) }
     val engine = remember { VisualizerEngine() }
@@ -90,11 +110,13 @@ private fun AuralisApp() {
     var controller by remember { mutableStateOf<MediaController?>(null) }
     var isPlaying by remember { mutableStateOf(false) }
     var currentId by remember { mutableStateOf<String?>(null) }
-    var template by remember { mutableStateOf(templates.first()) }
+    var template by remember {
+        mutableStateOf(templates.firstOrNull { it.name == prefs.getString("template", null) } ?: templates.first())
+    }
     var granted by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
-    var bgImage by remember { mutableStateOf<ImageBitmap?>(null) }
+    var bgImage by remember { mutableStateOf<ImageBitmap?>(loadSavedBackground(context)) }
 
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
@@ -122,7 +144,12 @@ private fun AuralisApp() {
         granted = r.entries.firstOrNull { it.key.contains("READ_") }?.value ?: false
     }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) bgImage = loadBitmap(context, uri)
+        if (uri != null) {
+            loadBitmap(context, uri)?.let {
+                bgImage = it
+                saveBackground(context, it)
+            }
+        }
     }
     LaunchedEffect(Unit) { launcher.launch(permissions) }
     LaunchedEffect(granted) { if (granted) tracks = repo.loadTracks() }
@@ -187,7 +214,10 @@ private fun AuralisApp() {
                 items(templates) { t ->
                     FilterChip(
                         selected = t == template,
-                        onClick = { template = t },
+                        onClick = {
+                            template = t
+                            prefs.edit().putString("template", t.name).apply()
+                        },
                         label = { Text(t.name) }
                     )
                 }
@@ -201,7 +231,13 @@ private fun AuralisApp() {
                 }
                 if (bgImage != null) {
                     item {
-                        AssistChip(onClick = { bgImage = null }, label = { Text("Clear") })
+                        AssistChip(
+                            onClick = {
+                                bgImage = null
+                                backgroundFile(context).delete()
+                            },
+                            label = { Text("Clear") }
+                        )
                     }
                 }
             }
