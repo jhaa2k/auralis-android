@@ -1,21 +1,19 @@
 package com.auralis.app.ui
 
-import android.content.res.Configuration
-import androidx.compose.foundation.BorderStroke
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -26,21 +24,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.auralis.app.data.Track
 import com.auralis.app.visualizer.VisualizerEngine
 import com.auralis.app.visualizer.VisualizerTemplate
-import com.auralis.app.visualizer.VisualizerType
 import com.auralis.app.visualizer.VisualizerView
-import kotlin.math.sin
 
 internal data class StudioTransport(
     val title: String, val artist: String, val playing: Boolean, val hasTrack: Boolean,
@@ -48,268 +49,260 @@ internal data class StudioTransport(
     val canPrevious: Boolean, val canNext: Boolean,
     val onSeekChange: (Float) -> Unit, val onSeekFinish: () -> Unit,
     val onPlay: () -> Unit, val onPrevious: () -> Unit, val onNext: () -> Unit,
-    val onShuffle: () -> Unit, val onRepeat: () -> Unit, val onQueue: () -> Unit,
+    val onShuffle: () -> Unit, val onRepeat: () -> Unit,
 )
+internal data class ClassicQueueItem(val id: String, val title: String, val artist: String)
+private enum class ListeningPage(val label: String, val icon: ImageVector) {
+    Listen("Listen", Icons.Default.Headphones),
+    Library("Library", Icons.Default.LibraryMusic),
+    Visuals("Visuals", Icons.Default.GraphicEq),
+    Queue("Queue", Icons.AutoMirrored.Filled.QueueMusic),
+}
 
 @Composable
 internal fun AuralisStudio(
     active: VisualizerTemplate, templates: List<VisualizerTemplate>, engine: VisualizerEngine,
-    background: ImageBitmap?, hasCapture: Boolean, transport: StudioTransport,
+    background: ImageBitmap?, artwork: ImageBitmap?, hasCapture: Boolean, transport: StudioTransport,
     libraryAccess: Boolean, libraryLoading: Boolean, tracks: List<Track>, totalTracks: Int,
     currentId: String?, query: String, onQuery: (String) -> Unit,
+    queue: List<ClassicQueueItem>, onQueueItem: (Int) -> Unit,
+    connected: Boolean, connectionError: Boolean, onRetryConnection: () -> Unit, onBackToStudio: () -> Unit,
     onTemplate: (VisualizerTemplate) -> Unit, onBackground: () -> Unit, onClear: () -> Unit,
     onLibraryAccess: () -> Unit, onCaptureAccess: () -> Unit,
     onFullscreen: () -> Unit, onTrack: (Track) -> Unit,
 ) {
-    var showMusic by rememberSaveable { mutableStateOf(false) }
-    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val stage: @Composable () -> Unit = {
-        Stage(active, engine, background, transport.playing && hasCapture, onFullscreen)
-    }
-    val panel: LazyListScope.() -> Unit = {
-        item("workspace") { WorkspaceTabs(showMusic, totalTracks) { showMusic = it } }
-        if (showMusic) {
-            item("search") {
-                OutlinedTextField(
-                    value = query, onValueChange = onQuery, singleLine = true,
-                    leadingIcon = { Icon(Icons.Default.Search, null) },
-                    trailingIcon = if (query.isNotEmpty()) ({
-                        IconButton({ onQuery("") }) { Icon(Icons.Default.Close, "Clear search") }
-                    }) else null,
-                    label = { Text("Search songs or artists") },
-                    modifier = Modifier.fillMaxWidth().testTag("music_search"), shape = RoundedCornerShape(16.dp)
-                )
-            }
-            if (tracks.isEmpty()) item("music-empty") {
-                when {
-                    !libraryAccess -> Notice("Music access", "Allow access to list songs stored on your device.", "Allow", onLibraryAccess)
-                    libraryLoading -> Notice("Finding music", "Reading your local library.")
-                    totalTracks == 0 -> Notice("No local music yet", "Add a song to your device’s Music folder to get started.")
-                    else -> Notice("No matches", "Try a different song or artist.", "Clear", { onQuery("") })
+    var page by rememberSaveable { mutableStateOf(ListeningPage.Listen) }
+    BackHandler(page != ListeningPage.Listen) { page = ListeningPage.Listen }
+    val onSelectTrack: (Track) -> Unit = { track -> onTrack(track); page = ListeningPage.Listen }
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().testTag("classic_player")) {
+        val wide = maxWidth >= 620.dp
+        val cover = if (wide) (maxHeight * .58f).coerceIn(145.dp, 325.dp)
+            else (maxWidth - 42.dp).coerceIn(120.dp, (maxHeight * .45f).coerceIn(190.dp, 460.dp))
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(start = 7.dp, end = 12.dp, top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                RoundControl(Icons.AutoMirrored.Filled.ArrowBack, "Back to Studio", onBackToStudio)
+                Column(Modifier.weight(1f)) {
+                    Text("Auralis", style = MaterialTheme.typography.titleLarge)
+                    Mono("CLASSIC PLAYER", color = Mist)
                 }
+                Mono("ON DEVICE", color = SeaGlass, modifier = Modifier.padding(horizontal = 5.dp))
             }
-            items(tracks, key = { "track-${it.id}" }) { track -> TrackTile(track, currentId == track.id.toString()) { onTrack(track) } }
-        } else {
-            item("looks") {
-                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Visual presets", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                        Text("${templates.size} LOOKS", style = MaterialTheme.typography.labelSmall, color = Mist)
-                    }
-                    templates.chunked(2).forEach { pair ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            pair.forEach { look -> LookTile(look, active == look, { onTemplate(look) }, Modifier.weight(1f)) }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+            if (!connected) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 5.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (connectionError) "Can’t connect to playback." else "Connecting to playback…",
+                        modifier = Modifier.weight(1f).testTag("classic_connecting"), color = Mist, style = MaterialTheme.typography.bodySmall)
+                    if (connectionError) TextButton(onRetryConnection) { Text("Retry") }
+                }
+            } else Spacer(Modifier.size(1.dp).testTag("classic_playback_ready"))
+            val controls: @Composable () -> Unit = {
+                Transport(transport, onQueue = { page = ListeningPage.Queue }, openLibrary = { page = ListeningPage.Library })
+            }
+            val contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 14.dp)
+            if (wide && page == ListeningPage.Listen) {
+                Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(.83f), contentAlignment = Alignment.Center) { RecordArtwork(artwork, cover) }
+                    LazyColumn(Modifier.weight(1f).testTag("classic_listen"), contentPadding = PaddingValues(start = 14.dp)) { item { controls() } }
+                }
+            } else when (page) {
+                ListeningPage.Listen -> LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("classic_listen"),
+                    contentPadding = contentPadding, horizontalAlignment = Alignment.CenterHorizontally) {
+                    item("artwork") { RecordArtwork(artwork, cover) }
+                    item("transport") { Spacer(Modifier.height(18.dp)); controls() }
+                }
+                ListeningPage.Library -> LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("classic_library"), contentPadding = contentPadding) {
+                    item {
+                        SectionHeading("Library", if (libraryAccess) "$totalTracks LOCAL TRACKS" else "LOCAL MUSIC")
+                        if (libraryAccess) {
+                            OutlinedTextField(query, onQuery, Modifier.fillMaxWidth().testTag("music_search"),
+                                singleLine = true, label = { Text("Find a song or artist") }, leadingIcon = { Icon(Icons.Default.Search, null) },
+                                trailingIcon = if (query.isBlank()) null else ({ RoundControl(Icons.Default.Close, "Clear search", { onQuery("") }) }),
+                                shape = RoundedCornerShape(10.dp))
+                            Spacer(Modifier.height(12.dp))
                         }
                     }
+                    if (tracks.isEmpty()) item("empty") {
+                        when {
+                            !libraryAccess -> EmptyState("Music access", "Give Auralis permission to list the tracks stored on this device.",
+                                "Allow music access", onLibraryAccess)
+                            libraryLoading -> EmptyState("Scanning tracks", "Just a moment while your library loads.")
+                            totalTracks == 0 -> EmptyState("Nothing in your library", "Add audio to the Music folder on this device.")
+                            else -> EmptyState("No matches", "Try another title or artist.", "Clear search") { onQuery("") }
+                        }
+                    } else items(tracks, key = { it.id }) {
+                        TrackRow(it.title, it.artist, it.id.toString() == currentId, enabled = connected) { onSelectTrack(it) }
+                    }
+                }
+                ListeningPage.Visuals -> LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("classic_visuals"), contentPadding = contentPadding) {
+                    item {
+                        SectionHeading("Visuals", "LISTEN IN COLOR")
+                        VisualStage(active, engine, background, hasCapture && transport.playing, onFullscreen)
+                        if (!hasCapture) TextButton(onCaptureAccess) { Text("Allow sound-reactive visuals") }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Canvas photo", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            TextButton(onBackground) { Text(if (background == null) "Choose" else "Change") }
+                            if (background != null) TextButton(onClear) { Text("Remove") }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Mono("VISUAL PRESETS", color = Mist)
+                    }
+                    items(templates, key = { it.name }) { preset ->
+                        TrackRow(preset.name, preset.type.name.lowercase().replaceFirstChar(Char::uppercase), preset == active) { onTemplate(preset) }
+                    }
+                }
+                ListeningPage.Queue -> LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("classic_queue"), contentPadding = contentPadding) {
+                    item { SectionHeading("Up next", "${queue.size} IN QUEUE") }
+                    if (queue.isEmpty()) item {
+                        EmptyState("Empty queue", "Choose a track to play it and queue that library selection.", "Browse library") {
+                            page = ListeningPage.Library
+                        }
+                    } else items(queue.size) { index ->
+                        val item = queue[index]
+                        TrackRow(item.title, item.artist, item.id == currentId) { onQueueItem(index); page = ListeningPage.Listen }
+                    }
                 }
             }
-            item("background") {
-                Notice("Canvas background", if (background == null) "Use a photo behind the visualizer." else "A photo is applied to the canvas.",
-                    if (background == null) "Choose" else "Change", onBackground)
-                if (background != null) TextButton(onClear, modifier = Modifier.testTag("clear_background")) { Text("Remove photo") }
-            }
-            if (!hasCapture) item("capture") {
-                Notice("Sound-reactive visuals", "Android needs audio capture permission to sync visuals to playback.", "Allow", onCaptureAccess)
-            }
-        }
-    }
-    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-        if (landscape && maxWidth >= 580.dp) {
-            Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Column(
-                    Modifier.weight(1.25f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) { StudioHeader(compact = true); stage(); Transport(transport) }
-                LazyColumn(Modifier.weight(1f).fillMaxHeight(), contentPadding = PaddingValues(top = 10.dp, bottom = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp), content = panel)
-            }
-        } else {
-            LazyColumn(Modifier.fillMaxSize().testTag("studio_scroll"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item("header") { StudioHeader() }
-                item("stage") { stage() }
-                item("transport") { Transport(transport) }
-                panel()
-            }
-        }
-    }
-}
-
-@Composable
-private fun StudioHeader(compact: Boolean = false) {
-    Row(Modifier.fillMaxWidth().padding(top = if (compact) 5.dp else 12.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.size(35.dp).clip(RoundedCornerShape(11.dp)).background(SeaGlass), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.GraphicEq, null, tint = DeepTide, modifier = Modifier.size(21.dp))
-        }
-        Text("Auralis", style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.weight(1f))
-        Text("AUDIO STUDIO", color = Mist, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-    }
-}
-
-@Composable
-private fun Stage(look: VisualizerTemplate, engine: VisualizerEngine, image: ImageBitmap?, live: Boolean, onFullscreen: () -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val height = (maxWidth * .50f).coerceIn(132.dp, 230.dp)
-        Box(Modifier.fillMaxWidth().height(height).clip(shape).background(DeepTide)
-            .clickable(role = Role.Button, onClickLabel = "Open fullscreen", onClick = onFullscreen).testTag("visual_stage")) {
-            VisualizerView(look, engine, background = image)
-            Surface(modifier = Modifier.align(Alignment.TopStart).padding(10.dp), color = DeepTide.copy(alpha = .91f), shape = CircleShape) {
-                Text(if (live) "LIVE" else "PREVIEW", color = if (live) SeaGlass else Mist, style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-            }
-            Surface(modifier = Modifier.align(Alignment.BottomStart).padding(10.dp).fillMaxWidth(.68f),
-                color = DeepTide.copy(alpha = .89f), shape = RoundedCornerShape(10.dp)) {
-                Text(look.name, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                    style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            FilledIconButton(onFullscreen, modifier = Modifier.align(Alignment.BottomEnd).padding(7.dp).size(42.dp),
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = DeepTide.copy(alpha = .92f), contentColor = Paper)) {
-                Icon(Icons.Default.Fullscreen, "Open fullscreen", modifier = Modifier.size(22.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun Transport(s: StudioTransport) {
-    Surface(color = Slate, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, Hairline)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(s.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(s.artist, color = Mist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            HorizontalDivider(color = Hairline)
+            Row(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                listOf(ListeningPage.Listen, ListeningPage.Library, ListeningPage.Visuals).forEach { destination ->
+                    val selected = page == destination || (page == ListeningPage.Queue && destination == ListeningPage.Listen)
+                    Column(Modifier.weight(1f).heightIn(min = 52.dp).selectable(selected, role = Role.Tab) { page = destination }
+                        .testTag("classic_${destination.name.lowercase()}_tab").padding(vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Icon(destination.icon, null, Modifier.size(19.dp), tint = if (selected) SeaGlass else Mist)
+                        Text(destination.label, style = MaterialTheme.typography.labelMedium, color = if (selected) Paper else Mist)
+                    }
                 }
-                TransportIcon(Icons.AutoMirrored.Filled.QueueMusic, "Queue", s.onQueue)
             }
-            val max = s.duration.coerceAtLeast(1L).toFloat()
-            Slider(value = s.position.toFloat().coerceIn(0f, max), onValueChange = s.onSeekChange,
-                onValueChangeFinished = s.onSeekFinish, valueRange = 0f..max,
-                enabled = s.duration > 0, modifier = Modifier.fillMaxWidth().height(37.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(time(s.position), style = MaterialTheme.typography.labelSmall, color = SeaGlass)
-                Text(time(s.duration), style = MaterialTheme.typography.labelSmall, color = Mist)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                TransportIcon(Icons.Default.Shuffle, if (s.shuffle) "Shuffle on" else "Shuffle off", s.onShuffle, s.hasTrack, s.shuffle)
-                TransportIcon(Icons.Default.SkipPrevious, "Previous track", s.onPrevious, s.canPrevious)
-                FilledIconButton(s.onPlay, enabled = s.hasTrack, modifier = Modifier.size(48.dp)) {
-                    Icon(if (s.playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (s.playing) "Pause" else "Play")
+        }
+    }
+}
+
+@Composable
+private fun RecordArtwork(artwork: ImageBitmap?, size: androidx.compose.ui.unit.Dp) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(Modifier.size(size).clip(shape).background(Slate).testTag("classic_artwork")) {
+        if (artwork != null) Image(artwork, "Album artwork", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else {
+            Canvas(Modifier.fillMaxSize()) {
+                val w = this.size.width
+                val h = this.size.height
+                drawRect(Brush.linearGradient(listOf(Color(0xFF201D38), Color(0xFF4D3B6A), Color(0xFF201D38))))
+                repeat(27) { row -> repeat(27) { col ->
+                    if ((row + col) % 2 == 1) drawCircle(Color(0xFFDED5FA).copy(alpha = .18f), w * .0026f,
+                        Offset(w * (.04f + col * .035f), h * (.04f + row * .035f)))
+                } }
+                rotate(-33f) {
+                    drawOval(Brush.linearGradient(listOf(Color(0xFFE0C7FB), Color(0xFF927BCA), Color(0xFF33274D))),
+                        topLeft = Offset(w * .18f, h * .28f), size = Size(w * .70f, h * .43f))
+                    drawOval(Brush.linearGradient(listOf(Color(0xFFF5D2B1), Color(0xFFCDACE5), Color(0xFF9081C3))),
+                        topLeft = Offset(w * .12f, h * .39f), size = Size(w * .74f, h * .13f))
+                    drawOval(Color(0xFF251B39), topLeft = Offset(w * .21f, h * .427f), size = Size(w * .53f, h * .031f))
                 }
-                TransportIcon(Icons.Default.SkipNext, "Next track", s.onNext, s.canNext)
-                TransportIcon(Icons.Default.Repeat, if (s.repeat) "Repeat on" else "Repeat off", s.onRepeat, s.hasTrack, s.repeat)
             }
+            Mono("AURALIS / 01", color = Paper, modifier = Modifier.align(Alignment.TopStart).padding(13.dp))
+            Mono("LISTENING ROOM", color = Paper, modifier = Modifier.align(Alignment.BottomEnd).padding(13.dp))
         }
     }
 }
 
 @Composable
-private fun TransportIcon(icon: ImageVector, label: String, click: () -> Unit, enabled: Boolean = true, selected: Boolean = false) {
-    IconButton(click, modifier = Modifier.size(48.dp), enabled = enabled) {
-        Icon(icon, label, modifier = Modifier.size(22.dp), tint = if (!enabled) Mist.copy(alpha = .40f) else if (selected) SeaGlass else Paper)
-    }
-}
-
-@Composable
-private fun WorkspaceTabs(music: Boolean, count: Int, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().background(Slate, RoundedCornerShape(16.dp)).padding(4.dp).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        listOf(false to "Looks", true to "Music · $count").forEach { (isMusic, title) ->
-            val chosen = isMusic == music
-            Row(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                .background(if (chosen) MaterialTheme.colorScheme.primaryContainer else Slate)
-                .selectable(chosen, role = Role.Tab) { onChange(isMusic) }
-                .testTag(if (isMusic) "workspace_music" else "workspace_looks")
-                .heightIn(min = 46.dp).padding(horizontal = 5.dp),
-                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (isMusic) Icons.Default.MusicNote else Icons.Default.AutoAwesome, null,
-                    tint = if (chosen) SeaGlass else Mist, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(title, color = if (chosen) SeaGlass else Mist, style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun Transport(state: StudioTransport, onQueue: () -> Unit, openLibrary: () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Mono(if (!state.hasTrack) "READY TO LISTEN" else if (state.playing) "NOW PLAYING" else "PAUSED", color = SeaGlass)
+        Spacer(Modifier.height(4.dp))
+        Text(state.title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(state.artist, color = Mist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val duration = state.duration.coerceAtLeast(1L).toFloat()
+        Slider(state.position.toFloat().coerceIn(0f, duration), state.onSeekChange, Modifier.fillMaxWidth().height(34.dp),
+            enabled = state.duration > 0, valueRange = 0f..duration, onValueChangeFinished = state.onSeekFinish)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Mono(time(state.position), color = SeaGlass)
+            Mono(time(state.duration), color = Mist)
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically) {
+            RoundControl(Icons.Default.Shuffle, if (state.shuffle) "Shuffle on" else "Shuffle off",
+                state.onShuffle, state.hasTrack, state.shuffle)
+            RoundControl(Icons.Default.SkipPrevious, "Previous track", state.onPrevious, state.canPrevious)
+            FilledIconButton(if (state.hasTrack) state.onPlay else openLibrary, Modifier.size(54.dp),
+                shape = RoundedCornerShape(15.dp)) {
+                Icon(if (!state.hasTrack) Icons.Default.LibraryMusic else if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    if (!state.hasTrack) "Browse library" else if (state.playing) "Pause" else "Play", Modifier.size(29.dp))
             }
+            RoundControl(Icons.Default.SkipNext, "Next track", state.onNext, state.canNext)
+            RoundControl(Icons.Default.Repeat, if (state.repeat) "Repeat on" else "Repeat off", state.onRepeat, state.hasTrack, state.repeat)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onQueue) {
+                Icon(Icons.AutoMirrored.Filled.QueueMusic, null, Modifier.size(18.dp)); Spacer(Modifier.width(7.dp))
+                Text("Up next")
+            }
+            Mono("CLASSIC • OFFLINE", color = Mist)
         }
     }
 }
 
 @Composable
-private fun LookTile(look: VisualizerTemplate, chosen: Boolean, click: () -> Unit, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(14.dp)
-    Surface(modifier.clip(shape).selectable(chosen, role = Role.RadioButton, onClick = click),
-        color = Slate, shape = shape, border = BorderStroke(1.dp, if (chosen) SeaGlass else Hairline)) {
-        Column(Modifier.padding(7.dp)) {
-            LookPreview(look, Modifier.fillMaxWidth().height(41.dp).clip(RoundedCornerShape(8.dp)))
-            Row(Modifier.fillMaxWidth().padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(look.name, style = MaterialTheme.typography.labelMedium, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (chosen) Icon(Icons.Default.CheckCircle, "Active", tint = SeaGlass, modifier = Modifier.size(15.dp))
-            }
+private fun VisualStage(template: VisualizerTemplate, engine: VisualizerEngine, background: ImageBitmap?, live: Boolean, onFullscreen: () -> Unit) {
+    Box(Modifier.fillMaxWidth().height(175.dp).clip(RoundedCornerShape(12.dp)).background(Slate).testTag("visual_stage")) {
+        VisualizerView(template, engine, background = background)
+        Surface(Modifier.align(Alignment.TopStart).padding(8.dp), color = DeepTide, shape = CircleShape) {
+            Mono(if (live) "REACTIVE" else "PREVIEW", modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), color = SeaGlass)
         }
+        FilledTonalIconButton(onFullscreen, Modifier.align(Alignment.BottomEnd).padding(7.dp)) {
+            Icon(Icons.Default.Fullscreen, "Open fullscreen")
+        }
+    }
+}
+@Composable
+private fun SectionHeading(title: String, tag: String) {
+    Mono(tag, color = SeaGlass)
+    Text(title, Modifier.padding(top = 4.dp, bottom = 15.dp), style = MaterialTheme.typography.headlineMedium)
+}
+
+@Composable
+private fun EmptyState(title: String, detail: String, action: String? = null, onAction: () -> Unit = {}) {
+    Column(Modifier.fillMaxWidth().background(Slate, RoundedCornerShape(12.dp)).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(detail, color = Mist, style = MaterialTheme.typography.bodySmall)
+        if (action != null) TextButton(onAction) { Text(action) }
     }
 }
 
 @Composable
-private fun LookPreview(look: VisualizerTemplate, modifier: Modifier) {
-    val tint = look.colors.firstOrNull() ?: SeaGlass
-    val end = look.colors.lastOrNull() ?: Clay
-    Canvas(modifier.background(look.background)) {
-        val mid = size.height * .5f
-        when (look.type) {
-            VisualizerType.BARS -> repeat(16) { index ->
-                val h = size.height * (.19f + .58f * (sin(index * .69f) * .5f + .5f))
-                val step = size.width / 18f
-                drawRect(if (index < 8) tint else end, Offset(step * (index + 1), mid - h / 2), Size(step * .62f, h))
-            }
-            VisualizerType.WAVE -> {
-                val path = Path()
-                repeat(28) { i ->
-                    val point = Offset(size.width * i / 27f, mid + sin(i * .63f) * mid * .55f)
-                    if (i == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
-                }
-                drawPath(path, end, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
-            }
-            VisualizerType.CIRCLE -> {
-                drawCircle(tint, radius = mid * .72f, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
-                drawCircle(end, radius = mid * .40f, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
-            }
-        }
-    }
-}
-
-@Composable
-private fun Notice(title: String, detail: String, action: String? = null, onAction: (() -> Unit)? = null) {
-    Surface(color = Slate, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Hairline)) {
-        Row(Modifier.fillMaxWidth().padding(11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = Mist)
-            }
-            if (action != null && onAction != null) OutlinedButton(onAction) { Text(action) }
-        }
-    }
-}
-
-@Composable
-private fun TrackTile(track: Track, selected: Boolean, click: () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
-    Row(Modifier.fillMaxWidth().clip(shape).background(if (selected) Raised else Slate)
-        .clickable(role = Role.Button, onClick = click).padding(horizontal = 9.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        Box(Modifier.size(36.dp).background(DeepTide, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
-            Icon(if (selected) Icons.Default.GraphicEq else Icons.Default.MusicNote, null, tint = if (selected) SeaGlass else Mist)
+private fun TrackRow(title: String, artist: String, active: Boolean, enabled: Boolean = true, click: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = click)
+        .heightIn(min = 55.dp).padding(horizontal = 4.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(34.dp).background(if (active) Raised else Slate, RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
+            Icon(if (active) Icons.Default.GraphicEq else Icons.Default.MusicNote, null, Modifier.size(17.dp), tint = if (active) SeaGlass else Mist)
         }
         Column(Modifier.weight(1f)) {
-            Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(track.artist, color = Mist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = if (active) SeaGlass else Paper, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (artist.isNotBlank()) Text(artist, style = MaterialTheme.typography.bodySmall, color = Mist, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Icon(Icons.Default.PlayArrow, "Play track", tint = if (selected) SeaGlass else Mist, modifier = Modifier.size(20.dp))
+        if (active) Icon(Icons.Default.Check, "Selected", Modifier.size(16.dp), tint = SeaGlass)
     }
+    HorizontalDivider(color = Hairline)
+}
+
+@Composable
+private fun RoundControl(icon: ImageVector, label: String, click: () -> Unit, enabled: Boolean = true, selected: Boolean = false) {
+    IconButton(click, modifier = Modifier.size(48.dp), enabled = enabled) {
+        Icon(icon, label, Modifier.size(22.dp), tint = if (!enabled) Mist.copy(alpha = .42f) else if (selected) SeaGlass else Paper)
+    }
+}
+
+@Composable
+private fun Mono(text: String, color: Color, modifier: Modifier = Modifier) {
+    Text(text, modifier, color = color, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+        maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 private fun time(ms: Long): String {
-    val s = (ms / 1000).coerceAtLeast(0)
-    return "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
+    val sec = (ms / 1000).coerceAtLeast(0)
+    return "${sec / 60}:${(sec % 60).toString().padStart(2, '0')}"
 }

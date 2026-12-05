@@ -10,6 +10,9 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -19,6 +22,11 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.Slider
 import androidx.compose.material.icons.outlined.CropFree
 import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.material.icons.outlined.GridOn
@@ -65,7 +73,7 @@ import com.vexo.studio.ui.components.FullscreenOverlayHolds
 import com.vexo.studio.ui.components.LocalFullscreenOverlayHolds
 import com.vexo.studio.ui.components.StudioIcons
 import com.vexo.studio.ui.theme.LocalVexoPalette
-import com.vexo.studio.ui.theme.StudioText as Text
+import androidx.compose.material3.Text
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 
@@ -174,14 +182,14 @@ internal fun FullscreenPlayback(
                     .testTag("fullscreen_playback_overlays")
             ) {
                 Row(
-                    Modifier.fillMaxWidth().clip(palette.playerShape)
-                        .background(palette.panel.copy(alpha = .93f))
-                        .border(1.dp, palette.border, palette.playerShape)
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp))
+                        .background(palette.panel.copy(alpha = .96f))
+                        .border(1.dp, palette.border, RoundedCornerShape(4.dp))
                         .testTag("fullscreen_playback_top_bar"),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        ratio.label,
+                        "SCREENING / " + ratio.label,
                         modifier = Modifier.weight(1f).padding(start = 12.dp),
                         style = MaterialTheme.typography.labelMedium,
                         maxLines = 1,
@@ -228,25 +236,54 @@ internal fun FullscreenPlayback(
                 }
 
                 Box(
-                    Modifier.fillMaxWidth().clip(palette.playerShape)
-                        .background(palette.panel.copy(alpha = .93f))
-                        .border(1.dp, palette.border, palette.playerShape)
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp))
+                        .background(palette.panel.copy(alpha = .96f))
+                        .border(1.dp, palette.border, RoundedCornerShape(4.dp))
                         .testTag("fullscreen_playback_transport")
                 ) {
-                    CompactTransportBar(
-                        playback = playback,
-                        onTogglePlay = { vm.playbackController.togglePlayPause(); reveal() },
-                        onPrev = { vm.playbackController.previous(); reveal() },
-                        onNext = { vm.playbackController.next(); reveal() },
-                        onSeek = { vm.playbackController.seekTo(it); reveal() },
-                        onPickAudio = { reveal(); onPickAudio() },
-                        modifier = Modifier.fillMaxWidth(),
-                        glassBacked = true,
-                        landscapeSingleRow = isLandscape
-                    )
+                    EditorialFullscreenTransport(playback,
+                        toggle = { vm.playbackController.togglePlayPause(); reveal() },
+                        prev = { vm.playbackController.previous(); reveal() },
+                        next = { vm.playbackController.next(); reveal() },
+                        seek = { vm.playbackController.seekTo(it); reveal() },
+                        pick = { reveal(); onPickAudio() })
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EditorialFullscreenTransport(playback: PlaybackUiState, toggle: () -> Unit, prev: () -> Unit,
+                                        next: () -> Unit, seek: (Long) -> Unit, pick: () -> Unit) {
+    val palette = LocalVexoPalette.current
+    val hasAudio = playback.queue.isNotEmpty()
+    val duration = playback.durationMs.coerceAtLeast(1).toFloat()
+    var scrub by remember(playback.currentIndex) { mutableStateOf<Float?>(null) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = prev, enabled = hasAudio, modifier = Modifier.size(42.dp)) {
+            Icon(Icons.Default.SkipPrevious, "Previous track")
+        }
+        IconButton(onClick = if (hasAudio) toggle else pick, modifier = Modifier.size(42.dp)) {
+            Icon(if (playback.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                if (!hasAudio) "Add audio to play" else if (playback.isPlaying) "Pause" else "Play",
+                tint = palette.accent)
+        }
+        IconButton(onClick = next, enabled = hasAudio, modifier = Modifier.size(42.dp)) {
+            Icon(Icons.Default.SkipNext, "Next track")
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+            Text(if (hasAudio) playback.trackMeta.title else "No track loaded",
+                style = MaterialTheme.typography.labelMedium, maxLines = 1, color = palette.textPrimary,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Slider(value = (scrub ?: playback.positionMs.toFloat()).coerceIn(0f, duration),
+                modifier = Modifier.fillMaxWidth().height(24.dp), enabled = playback.durationMs > 0,
+                onValueChange = { scrub = it },
+                onValueChangeFinished = { scrub?.let { seek(it.toLong()) }; scrub = null }, valueRange = 0f..duration)
+        }
+        val seconds = playback.positionMs.coerceAtLeast(0) / 1000
+        Text("${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}", style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(end = 4.dp), color = palette.textSecondary)
     }
 }
 

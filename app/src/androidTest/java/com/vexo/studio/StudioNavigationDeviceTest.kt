@@ -55,8 +55,8 @@ class StudioNavigationDeviceTest {
             }
             compose.onNodeWithTag("auralis_tool_looks").performClick()
             await(hasTestTag("auralis_looks"))
-            await(caption("Sea Glass"))
-            compose.onNode(caption("Sea Glass") and hasClickAction()).performClick()
+            await(caption("Lithograph"))
+            compose.onNode(caption("Lithograph") and hasClickAction()).performClick()
             await(caption("Apply look"))
             compose.onNode(caption("Cancel") and hasClickAction()).performClick()
             compose.onNodeWithTag("auralis_tool_sound").performClick()

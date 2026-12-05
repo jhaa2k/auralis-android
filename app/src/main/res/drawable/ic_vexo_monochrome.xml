@@ -1,11 +1,6 @@
-<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <group android:name="signal" android:pivotX="54" android:pivotY="54">
-        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="5"
-            android:strokeLineCap="round" android:strokeLineJoin="round"
-            android:pathData="M30,57L42,57L50,42L60,67L68,54L78,54" />
-        <path android:name="lift" android:fillColor="#FFFFFFFF"
-            android:pathData="M65,31A3,3 0,1 1,65 37A3,3 0,1 1,65 31Z" />
-    </group>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M32,75L47,35H56L70,75H61L57,63H45L41,75ZM48,55H54L51,46Z" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2" android:strokeLineCap="square"
+        android:pathData="M62,37H73V63" />
 </vector>

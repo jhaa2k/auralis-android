@@ -31,7 +31,7 @@ import com.vexo.studio.model.NavDestination
 import com.vexo.studio.model.PauseBehavior
 import com.vexo.studio.model.StudioTab
 import com.vexo.studio.model.VexoProject
-import com.vexo.studio.model.VexoTemplates
+import com.vexo.studio.model.AuralisLookbook
 import com.vexo.studio.playback.PlaybackUiState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -67,7 +67,7 @@ sealed interface ProjectSwitch {
 data class StudioUiState(
     val navDestination: NavDestination = NavDestination.STUDIO,
     val studioTab: StudioTab = StudioTab.LAYERS,
-    val project: VexoProject = VexoTemplates.monochromeStudio(),
+    val project: VexoProject = AuralisLookbook.newDraft(),
     val selectedCompositionIndex: Int = 0,
     val previewSelectedComposition: Boolean = false,
     val selectedLayerId: String? = null,
@@ -887,7 +887,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.value=_uiState.value.copy(statusBanner=diagnostics.banner(fresh))
     }
 
-    fun createNewProject(name:String,template:VexoProject=VexoTemplates.monochromeStudio()){
+    fun createNewProject(name:String,template:VexoProject=AuralisLookbook.newDraft()){
         val fresh=template.copy(id=UUID.randomUUID().toString(),name=name.ifBlank{"Untitled Studio"},updatedAtMs=System.currentTimeMillis())
         requestProjectSwitch(ProjectSwitch.Create(fresh))
     }
@@ -985,7 +985,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             presetImportGate.invalidate()
             discardPendingPreset()
             val fallback = remaining.firstOrNull()?.let { projectRepo.loadProject(it.id) }
-                ?: VexoTemplates.monochromeStudio()
+                ?: AuralisLookbook.newDraft()
             history.clear()
             val comp=fallback.compositions.firstOrNull{it.index==0}?:fallback.compositions.first()
             _uiState.value = _uiState.value.copy(

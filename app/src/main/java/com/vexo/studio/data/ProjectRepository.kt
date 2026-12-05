@@ -5,7 +5,7 @@ import com.vexo.studio.model.AspectRatioPreset
 import com.vexo.studio.model.CanvasConfig
 import com.vexo.studio.model.ExportSettings
 import com.vexo.studio.model.VexoProject
-import com.vexo.studio.model.VexoTemplates
+import com.vexo.studio.model.AuralisLookbook
 import com.vexo.studio.model.VideoResolution
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -72,7 +72,7 @@ class ProjectRepository(context: Context) {
         }
         val existing=listProjects().firstOrNull()?.let{loadProject(it.id)}
         if(existing!=null)return existing
-        return VexoTemplates.monochromeStudio().also{autosave(it)}
+        return AuralisLookbook.newDraft().also{autosave(it)}
     }
 
     @Synchronized

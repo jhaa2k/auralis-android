@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -14,10 +15,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material3.*
@@ -29,7 +27,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -48,8 +45,10 @@ import com.auralis.app.visualizer.VisualizerEngine
 import com.auralis.app.visualizer.VisualizerView
 import com.auralis.app.ui.AuralisStudio
 import com.auralis.app.ui.AuralisTheme
+import com.auralis.app.ui.ClassicQueueItem
 import com.auralis.app.ui.DeepTide
 import com.auralis.app.ui.StudioTransport
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -57,6 +56,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import android.util.Log
 import kotlin.math.max
 
 class MainActivity : ComponentActivity() {
@@ -89,6 +89,24 @@ private fun loadBitmap(context: Context, uri: Uri): ImageBitmap? = runCatching {
     }
 }.getOrNull()
 
+/** Decode only the playing track's local embedded art, off the UI thread. */
+private fun loadAlbumArtwork(context: Context, uri: Uri): ImageBitmap? {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, uri)
+        val art = retriever.embeddedPicture?.takeIf { it.size <= 12 * 1024 * 1024 } ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(art, 0, art.size, bounds)
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / sample > 1050) sample *= 2
+        BitmapFactory.decodeByteArray(art, 0, art.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+    } catch (_: RuntimeException) {
+        null
+    } finally {
+        runCatching { retriever.release() }
+    }
+}
+
 // The chosen background is copied into app storage so it survives restarts.
 private fun backgroundFile(context: Context) = File(context.filesDir, "background.jpg")
 
@@ -116,6 +134,8 @@ private fun AuralisApp(windowInsets: WindowInsetsControllerCompat) {
 
     var tracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var controller by remember { mutableStateOf<MediaController?>(null) }
+    var connectionError by remember { mutableStateOf(false) }
+    var connectionAttempt by remember { mutableIntStateOf(0) }
     var isPlaying by remember { mutableStateOf(false) }
     var currentId by remember { mutableStateOf<String?>(null) }
     var template by remember {
@@ -127,7 +147,6 @@ private fun AuralisApp(windowInsets: WindowInsetsControllerCompat) {
     var captureGranted by remember { mutableStateOf(isGranted(Manifest.permission.RECORD_AUDIO)) }
     var libraryLoading by remember { mutableStateOf(granted) }
     var fullscreen by rememberSaveable { mutableStateOf(false) }
-    var showQueue by rememberSaveable { mutableStateOf(false) }
     var bgImage by remember { mutableStateOf<ImageBitmap?>(null) }
     val scope = rememberCoroutineScope()
     val backgroundWrites = remember { Mutex() }
@@ -170,17 +189,33 @@ private fun AuralisApp(windowInsets: WindowInsetsControllerCompat) {
     LaunchedEffect(granted) {
         libraryLoading = granted
         tracks = if (granted) {
-            try { repo.loadTracks() } catch (_: SecurityException) { emptyList() }
+            try { repo.loadTracks() }
+            catch (cancel: CancellationException) { throw cancel }
+            catch (failure: RuntimeException) {
+                Log.w("ClassicPlayback", "Unable to read the local music library", failure)
+                emptyList()
+            }
         } else emptyList()
         libraryLoading = false
     }
 
-    // Connect to the playback service.
-    DisposableEffect(Unit) {
-        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-        val future = MediaController.Builder(context, token).buildAsync()
-        future.addListener({
-            val c = runCatching { future.get() }.getOrNull() ?: return@addListener
+    DisposableEffect(context, connectionAttempt) {
+        connectionError = false
+        var disposed = false
+        val future = runCatching {
+            val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+            MediaController.Builder(context, token).buildAsync()
+        }.onFailure { Log.w("ClassicPlayback", "Unable to start the Classic connection", it) }.getOrNull()
+        if (future == null) connectionError = true
+        future?.addListener({
+            if (disposed) return@addListener
+            val c = runCatching { future.get() }.onFailure {
+                Log.w("ClassicPlayback", "Classic playback connection failed", it)
+            }.getOrNull()
+            if (c == null) {
+                connectionError = true
+                return@addListener
+            }
             c.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
                 override fun onMediaItemTransition(item: MediaItem?, reason: Int) { currentId = item?.mediaId }
@@ -193,11 +228,27 @@ private fun AuralisApp(windowInsets: WindowInsetsControllerCompat) {
             shuffleOn = c.shuffleModeEnabled
             repeatAll = c.repeatMode == Player.REPEAT_MODE_ALL
             controller = c
-        }, androidx.core.content.ContextCompat.getMainExecutor(context))
+        }, ContextCompat.getMainExecutor(context))
         onDispose {
-            MediaController.releaseFuture(future)
+            disposed = true
+            future?.let(MediaController::releaseFuture)
             controller = null
         }
+    }
+
+    val artworkUri = remember(tracks, currentId) { tracks.firstOrNull { it.id.toString() == currentId }?.uri }
+    val artwork by produceState<ImageBitmap?>(null, artworkUri) {
+        value = null
+        artworkUri?.let { value = withContext(Dispatchers.IO) { loadAlbumArtwork(context, it) } }
+    }
+    val queue = remember(queueVersion, controller) {
+        controller?.let { conn ->
+            List(conn.mediaItemCount) { index ->
+                val item = conn.getMediaItemAt(index)
+                ClassicQueueItem(item.mediaId, item.mediaMetadata.title?.toString() ?: "Unknown track",
+                    item.mediaMetadata.artist?.toString().orEmpty())
+            }
+        }.orEmpty()
     }
 
     // Poll playback position for the seek bar.
@@ -218,10 +269,11 @@ private fun AuralisApp(windowInsets: WindowInsetsControllerCompat) {
     DisposableEffect(Unit) { onDispose { engine.release() } }
 
     // Back exits fullscreen instead of closing the app.
-    BackHandler(enabled = !fullscreen && !showQueue) {
+    val exitClassic: () -> Unit = {
         controller?.pause()
         (context as? ComponentActivity)?.finish()
     }
+    BackHandler(enabled = !fullscreen, onBack = exitClassic)
     BackHandler(enabled = fullscreen) { fullscreen = false }
 
     DisposableEffect(fullscreen, windowInsets) {
@@ -246,10 +298,10 @@ private fun AuralisApp(windowInsets: WindowInsetsControllerCompat) {
         val metadata = c?.currentMediaItem?.mediaMetadata
         AuralisStudio(
             active = template, templates = templates, engine = engine,
-            background = bgImage, hasCapture = captureGranted,
+            background = bgImage, artwork = artwork, hasCapture = captureGranted,
             transport = StudioTransport(
                 title = metadata?.title?.toString() ?: "Nothing playing",
-                artist = metadata?.artist?.toString() ?: "Choose a song in Music",
+                artist = metadata?.artist?.toString() ?: "Your songs stay on this device",
                 playing = isPlaying, hasTrack = c?.currentMediaItem != null,
                 shuffle = shuffleOn, repeat = repeatAll,
                 position = if (seeking) seekValue.toLong() else positionMs, duration = durationMs,
@@ -267,10 +319,12 @@ private fun AuralisApp(windowInsets: WindowInsetsControllerCompat) {
                 onNext = { c?.seekToNextMediaItem() },
                 onShuffle = { c?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } },
                 onRepeat = { c?.let { it.repeatMode = if (repeatAll) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ALL } },
-                onQueue = { showQueue = true },
             ),
             libraryAccess = granted, libraryLoading = libraryLoading, tracks = filtered,
             totalTracks = tracks.size, currentId = currentId, query = query, onQuery = { query = it },
+            queue = queue, onQueueItem = { index -> c?.seekToDefaultPosition(index); c?.play() },
+            connected = c != null, connectionError = connectionError, onRetryConnection = { connectionAttempt++ },
+            onBackToStudio = exitClassic,
             onTemplate = { template = it; prefs.edit().putString("template", it.name).apply() },
             onBackground = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             onClear = {
@@ -293,54 +347,5 @@ private fun AuralisApp(windowInsets: WindowInsetsControllerCompat) {
                 }
             }
         )
-    }
-
-    if (showQueue) {
-        ModalBottomSheet(onDismissRequest = { showQueue = false }) {
-            val c = controller
-            val queue = remember(showQueue, currentId, queueVersion, controller) {
-                c?.let { mc -> List(mc.mediaItemCount) { mc.getMediaItemAt(it) } } ?: emptyList()
-            }
-            Text(
-                "Up next",
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                style = MaterialTheme.typography.titleMedium
-            )
-            if (queue.isEmpty()) {
-                Text(
-                    "Nothing queued yet. Pick a song to start.",
-                    Modifier.padding(horizontal = 16.dp, vertical = 24.dp)
-                )
-            } else {
-                LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
-                    itemsIndexed(queue) { index, item ->
-                        val isCurrent = item.mediaId == currentId
-                        ListItem(
-                            headlineContent = {
-                                Text(
-                                    item.mediaMetadata.title?.toString() ?: "Unknown",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = if (isCurrent) MaterialTheme.colorScheme.primary else Color.Unspecified
-                                )
-                            },
-                            supportingContent = {
-                                Text(
-                                    item.mediaMetadata.artist?.toString() ?: "",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            modifier = Modifier.clickable {
-                                c?.seekToDefaultPosition(index)
-                                c?.play()
-                                showQueue = false
-                            }
-                        )
-                    }
-                }
-            }
-        }
     }
 }

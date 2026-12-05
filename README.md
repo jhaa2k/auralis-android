@@ -1,32 +1,24 @@
 # Auralis Android
 
-Auralis Studio pairs a Sea Glass interface with a layer-based audio visualizer, presets, projects, and MP4 export. Its original lightweight player is still available from the Studio menu.
+Auralis has two Android workspaces. **Studio** is an editorial, canvas-first visualizer with a paper/ink interface, original Lookbook editions, precision layer controls, project archives, and on-device MP4 export. **Classic** is a separate local listening room with large album artwork, a queue, music library search, and fullscreen audio visuals.
 
-- [Control coverage and source provenance](STUDIO_PORT.md)
-- Build debug: `./gradlew :app:assembleDebug` (JDK 21 for these Gradle tasks; Android SDK 36).
-- Supported OS baseline: Android 8.0+ (API 26). Device codec and effects support varies.
-
-## Classic Auralis player
-
-An open-source Android music player with real-time audio visualizers and
-designer-friendly JSON templates.
-
-## Features (v0.1)
-
-- Plays music from your device (Media3 / ExoPlayer, background playback, media notification)
-- Live visualizers: bars, waveform and radial ring, driven by the player's audio session
-- Templates are plain JSON in `app/src/main/assets/templates/`, so you can add looks without code
-- Sea Glass dark theme with compact preset previews, a separate searchable Music tab, portrait and split landscape layouts
+- Open Classic from **Studio menu → Classic Auralis player**. The back button returns to the existing Studio session.
+- Use **Adjust → All controls** for advanced layer and composition properties, and **Sound → Audio routing** for FFT and audio-provider settings.
+- Studio's **Looks → Archive** retains compatibility presets. Existing project and preset files still import in their established formats.
+- Classic's visual direction takes inspiration from the [PrismPlayer screenshots](https://github.com/NauvalAssidq/PrismPlayer#screenshot-preview); no Prism code or artwork is used.
+- [Rendering/control provenance](STUDIO_PORT.md)
 
 ## Build
 
-1. Open the project in Android Studio (Koala or newer, JDK 17).
-2. Let it sync (it creates the Gradle wrapper for you).
-3. Run on a device or emulator with Android 8.0+ (API 26).
+Use JDK 21, Android SDK 36 and the included wrapper:
 
-In **Music**, allow access to scan local songs. In **Looks**, allow sound-reactive
-visuals when you want the canvas to respond to playback. Android’s `Visualizer`
-API requires microphone permission even though Auralis does not record audio.
+```sh
+./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest :app:lintDebug
+./gradlew :app:connectedDebugAndroidTest
+```
+
+Minimum OS is Android 8.0 (API 26). Codec, EQ and visualization support vary by device. In Classic **Library**, allow media access to scan local songs. Classic **Visuals** can request microphone permission to read visualizer data from the player's audio session; it does not record audio.
 
 ## Make your own template
 

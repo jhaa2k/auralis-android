@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +26,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text as MaterialText
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -37,6 +40,7 @@ import androidx.compose.ui.semantics.Role
 import com.vexo.studio.ui.theme.StudioText as Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +53,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.heightIn
@@ -64,6 +69,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -73,6 +79,22 @@ import com.vexo.studio.model.PropertyDescriptor
 import com.vexo.studio.model.PropertyRegistry
 import com.vexo.studio.ui.theme.LocalVexoPalette
 import kotlin.math.roundToInt
+
+/** Main Auralis editor control chrome. Values and gestures continue to share the engine-backed controls. */
+internal val LocalAuralisControlChrome = staticCompositionLocalOf { false }
+
+@Composable
+private fun InspectorControlLabel(label: String, modifier: Modifier = Modifier) {
+    val palette = LocalVexoPalette.current
+    val text = inspectorControlLabel(label)
+    if (LocalAuralisControlChrome.current) {
+        MaterialText(text, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary,
+            modifier = modifier.then(inspectorLabelSemantics(label)), maxLines = 2, overflow = TextOverflow.Ellipsis)
+    } else {
+        Text(text.uppercase(), style = MaterialTheme.typography.labelSmall, color = palette.textSecondary,
+            modifier = modifier.then(inspectorLabelSemantics(label)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
 
 @Composable
 private fun inspectorLabelSemantics(label: String): Modifier =
@@ -101,6 +123,7 @@ fun StudioSlider(
     onCommit: () -> Unit = {}
 ) {
     val palette = LocalVexoPalette.current
+    val editorial = LocalAuralisControlChrome.current
     val currentChange by rememberUpdatedState(onValueChange)
     val currentCommit by rememberUpdatedState(onCommit)
     var showNumericDialog by rememberSaveable { mutableStateOf(false) }
@@ -125,8 +148,9 @@ fun StudioSlider(
             .fillMaxWidth()
             .padding(vertical = 4.dp)
     ) {
+        if (editorial) HorizontalDivider(color = palette.border.copy(alpha = .48f))
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(if (editorial) Modifier.padding(top = 2.dp) else Modifier),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -141,14 +165,7 @@ fun StudioSlider(
                         })
                     }
             ) {
-                Text(
-                    text = inspectorControlLabel(label).uppercase(),
-                    modifier = inspectorLabelSemantics(label).weight(1f, fill = false),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                InspectorControlLabel(label, Modifier.weight(1f, fill = false))
                 if (showHelpIcon && !helpText.isNullOrBlank()) {
                     Spacer(Modifier.width(4.dp))
                     Icon(
@@ -165,17 +182,16 @@ fun StudioSlider(
             val formatted = if (units.isEmpty()) numericValue else "$numericValue $units"
             Box(
                 modifier = Modifier
-                    .border(1.dp, palette.border, palette.shape)
-                    .background(palette.glassPanel, palette.shape)
+                    .then(if (editorial) Modifier.heightIn(min = 40.dp) else Modifier
+                        .border(1.dp, palette.border, palette.shape).background(palette.glassPanel, palette.shape))
                     .clickable(role = Role.Button, onClickLabel = "Enter exact value") { showNumericDialog = true }
                     .semantics { contentDescription = "Edit $label value: $formatted" }
-                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = formatted,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.textPrimary
-                )
+                if (editorial) MaterialText(formatted, style = MaterialTheme.typography.labelLarge,
+                    fontFamily = FontFamily.Monospace, color = palette.accent)
+                else Text(formatted, style = MaterialTheme.typography.labelSmall, color = palette.textPrimary)
             }
         }
 
@@ -284,17 +300,18 @@ internal fun NumericStepButton(increase: Boolean, action: String, enabled: Boole
             .semantics { contentDescription = action },
         contentAlignment = Alignment.Center
     ) {
+        val editorial = LocalAuralisControlChrome.current
         Box(
-            Modifier.size(24.dp).clip(palette.buttonShape)
+            Modifier.size(24.dp).clip(palette.buttonShape).then(if (editorial) Modifier else Modifier
                 .background(if (enabled) palette.panelElevated else Color.Transparent)
-                .border(1.dp, palette.border.copy(alpha = if (enabled) 1f else .4f), palette.buttonShape),
+                .border(1.dp, palette.border.copy(alpha = if (enabled) 1f else .4f), palette.buttonShape)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 if (increase) Icons.Filled.Add else Icons.Filled.Remove,
                 contentDescription = null,
                 modifier = Modifier.size(14.dp),
-                tint = palette.textPrimary.copy(alpha = if (enabled) 1f else .32f)
+                tint = (if (editorial) palette.accent else palette.textPrimary).copy(alpha = if (enabled) 1f else .32f)
             )
         }
     }
@@ -340,6 +357,17 @@ fun StudioToggleRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
+        val editorial = LocalAuralisControlChrome.current
+        if (editorial) {
+            Row(Modifier.weight(1f).heightIn(min = 36.dp).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                InspectorControlLabel(label)
+            }
+            MaterialText(if (checked) "On" else "Off",
+                modifier = Modifier.background(if (checked) palette.accent.copy(alpha = .12f) else palette.panelElevated, palette.buttonShape)
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace,
+                color = if (checked) palette.accent else palette.textSecondary)
+        } else {
         Text(
             text = inspectorControlLabel(label).uppercase(),
             style = MaterialTheme.typography.labelSmall,
@@ -350,6 +378,7 @@ fun StudioToggleRow(
             checkedThumbColor=palette.accentOn,checkedTrackColor=palette.accent,checkedBorderColor=palette.accent,
             uncheckedThumbColor=palette.textSecondary,uncheckedTrackColor=palette.panelElevated,uncheckedBorderColor=palette.border
         ))
+        }
     }
 }
 
@@ -362,7 +391,25 @@ fun <T> StudioChipSelector(
     onSelect: (T) -> Unit
 ) {
     val palette = LocalVexoPalette.current
+    val editorial = LocalAuralisControlChrome.current
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        if (editorial) {
+            InspectorControlLabel(label)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                options.forEach { opt ->
+                    val active = opt == selected
+                    Column(Modifier.width(IntrinsicSize.Max).selectable(active, role = Role.RadioButton) { onSelect(opt) }) {
+                        Box(Modifier.heightIn(min = 44.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                            MaterialText(optionLabel(opt), style = MaterialTheme.typography.labelMedium,
+                                color = if (active) palette.accent else palette.textSecondary, maxLines = 1)
+                        }
+                        HorizontalDivider(color = if (active) palette.accent else palette.border.copy(alpha = .54f))
+                    }
+                }
+            }
+            return@Column
+        }
         Text(
             text = inspectorControlLabel(label).uppercase(),
             modifier = inspectorLabelSemantics(label),
@@ -404,9 +451,16 @@ fun StudioColorPickerRow(label:String,argb:Int,onColorChange:(Int)->Unit){
     var open by remember{mutableStateOf(false)}
     HoldFullscreenOverlay(open)
     Row(Modifier.fillMaxWidth().clip(palette.shape).clickable{open=true}.padding(vertical=6.dp,horizontal=2.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-        Text(inspectorControlLabel(label),style=MaterialTheme.typography.labelSmall,color=palette.textSecondary,modifier=Modifier.weight(1f).then(inspectorLabelSemantics(label)))
-        Text("#%08X".format(argb),style=MaterialTheme.typography.labelSmall,color=palette.textPrimary)
-        ColorSwatch(argb,Modifier.size(32.dp))
+        if (LocalAuralisControlChrome.current) {
+            InspectorControlLabel(label, Modifier.weight(1f))
+            MaterialText("#%08X".format(argb), style = MaterialTheme.typography.labelMedium,
+                fontFamily = FontFamily.Monospace, color = palette.accent)
+            ColorSwatch(argb, Modifier.width(31.dp).height(18.dp))
+        } else {
+            Text(inspectorControlLabel(label),style=MaterialTheme.typography.labelSmall,color=palette.textSecondary,modifier=Modifier.weight(1f).then(inspectorLabelSemantics(label)))
+            Text("#%08X".format(argb),style=MaterialTheme.typography.labelSmall,color=palette.textPrimary)
+            ColorSwatch(argb,Modifier.size(32.dp))
+        }
     }
     if(open)StudioColorWheelDialog(label,argb,{onColorChange(it);open=false},{open=false})
 }
@@ -448,7 +502,8 @@ private fun StudioColorWheelDialog(label:String,argb:Int,onApply:(Int)->Unit,onC
         return if (digits.length == 6) color or 0xFF000000.toInt() else color
     }
     val parsed = parseHex(hex)
-    val presets=listOf(0xFFFFFFFF.toInt(),0xFFA1E9D5.toInt(),0xFF38BDF8.toInt(),0xFFF59E0B.toInt(),0xFFEF4444.toInt(),0xFFA855F7.toInt(),0xFF10B981.toInt(),0xFF000000.toInt(),0)
+    val accentPreset = if (LocalAuralisControlChrome.current) p.accent.toArgb() else 0xFFA1E9D5.toInt()
+    val presets=listOf(0xFFFFFFFF.toInt(),accentPreset,0xFF38BDF8.toInt(),0xFFF59E0B.toInt(),0xFFEF4444.toInt(),0xFFA855F7.toInt(),0xFF10B981.toInt(),0xFF000000.toInt(),0)
     val choose by rememberUpdatedState<(Offset,Float,Float)->Unit>({position,w,h->
         val dx=position.x-w*.5f;val dy=position.y-h*.5f;val radius=minOf(w,h)*.43f
         hue=((atan2(dy,dx)*180f/PI.toFloat())+360f)%360f

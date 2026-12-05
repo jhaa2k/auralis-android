@@ -1,6 +1,9 @@
 package com.vexo.studio.ui.screens
 
 import android.content.res.Configuration
+import androidx.compose.foundation.ScrollState
+import androidx.compose.material3.Text as EditorialText
+import com.vexo.studio.ui.components.LocalAuralisControlChrome
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -884,7 +887,8 @@ private fun PropertiesTab(
     uiState: StudioUiState,
     settings: AppSettings,
     compactLandscape:Boolean=false,
-    startProvider:Boolean=false
+    startProvider:Boolean=false,
+    editorial: Boolean = false,
 ) {
     val palette = LocalVexoPalette.current
     var editTarget by rememberSaveable(uiState.selectedLayerId, startProvider) { mutableStateOf(if (startProvider) "PROVIDER" else "LAYER") } // LAYER or PROVIDER
@@ -899,6 +903,8 @@ private fun PropertiesTab(
     }
     var propertyQuery by rememberSaveable(uiState.project.id,editTarget){mutableStateOf("")}
     var landscapeSearchOpen by rememberSaveable{mutableStateOf(false)}
+    val inspectorScroll = rememberScrollState()
+    LaunchedEffect(editTarget) { if (editorial) inspectorScroll.scrollTo(0) }
     val anchorState=remember(uiState.project.id,uiState.selectedLayerId,uiState.selectedProviderIndex,editTarget){mutableStateOf<VexoProject?>(null)}
 
     fun beginDrag() {
@@ -919,15 +925,20 @@ private fun PropertiesTab(
     }}
     CompositionLocalProvider(
         LocalInspectorQuery provides propertyQuery,
-        LocalCompactInspectorLabels provides true
+        LocalCompactInspectorLabels provides true,
+        LocalAuralisControlChrome provides editorial
     ){
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(6.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+            .verticalScroll(inspectorScroll)
+            .padding(horizontal = if (editorial) 0.dp else 6.dp, vertical = if (editorial) 2.dp else 6.dp),
+        verticalArrangement = Arrangement.spacedBy(if (editorial) 10.dp else 5.dp)
     ) {
+        if (editorial) {
+            AuralisInspectorToolbar(editTarget, { editTarget = it; propertyQuery = "" }, propertyQuery,
+                { propertyQuery = it.take(80) })
+        } else {
         Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.CenterVertically) {
             listOf("LAYER", "PROVIDER").forEach { mode ->
                 val active = editTarget == mode
@@ -957,6 +968,7 @@ private fun PropertiesTab(
             CompactStudioSearch(propertyQuery,{propertyQuery=it.take(80)},"Find a control",Modifier.weight(1f))
         }
         if(propertyQuery.isNotBlank())Text("Matching sections",style=MaterialTheme.typography.labelSmall,color=palette.textSecondary)
+        }
         if (editTarget == "PROVIDER") {
             AudioProviderEditorSection(
                 vm = vm,
@@ -965,7 +977,8 @@ private fun PropertiesTab(
                 expandedSections = expandedSections,
                 onBeginDrag = ::beginDrag,
                 onEndDrag = ::endDrag,
-                compactLandscape=compactLandscape
+                compactLandscape=compactLandscape,
+                editorialScroll=inspectorScroll.takeIf { editorial }
             )
             return@Column
         }
@@ -994,12 +1007,16 @@ private fun PropertiesTab(
             return@Column
         }
 
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(layer.common.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(layer.type.label, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+        if (editorial) {
+            AuralisInspectorContext(layer.type.label, layer.common.name)
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(layer.common.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(layer.type.label, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                }
+                TextButton(onClick = { vm.selectStudioTab(StudioTab.LAYERS) }) { Text("Layers") }
             }
-            TextButton(onClick = { vm.selectStudioTab(StudioTab.LAYERS) }) { Text("Layers") }
         }
         val sections = mutableListOf<InspectorSection>()
         fun addSection(title: String, expanded: Boolean, onToggle: () -> Unit, content: @Composable () -> Unit) {
@@ -1971,7 +1988,8 @@ private fun PropertiesTab(
                 }
             }
         }
-        InspectorSectionGrid(sections, propertyQuery)
+        if (editorial) AuralisInspectorChapters(sections, propertyQuery, inspectorScroll, uiState.selectedLayerId)
+        else InspectorSectionGrid(sections, propertyQuery)
         Spacer(Modifier.height(16.dp))
     }
     }
@@ -1986,12 +2004,21 @@ private fun AudioProviderEditorSection(
     expandedSections: MutableMap<String, Boolean>,
     onBeginDrag: () -> Unit,
     onEndDrag: () -> Unit,
-    compactLandscape:Boolean=false
+    compactLandscape:Boolean=false,
+    editorialScroll: ScrollState? = null,
 ) {
     val palette = LocalVexoPalette.current
     val provider = uiState.project.audioProviders.firstOrNull { it.index == uiState.selectedProviderIndex }
         ?: uiState.project.audioProviders.first()
-
+    val editorial = editorialScroll != null
+    if (editorial) {
+        AuralisInspectorContext("Analysis source", provider.tag)
+        AuralisInspectorRail(
+            uiState.project.audioProviders.map { it.index to "#${it.index}  ${it.tag}" },
+            provider.index, vm::selectAudioProvider,
+            trailing = { TextButton(onClick = vm::addAudioProvider, enabled = uiState.project.audioProviders.size < 16) { EditorialText("+ Source") } }
+        )
+    } else {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -2021,15 +2048,16 @@ private fun AudioProviderEditorSection(
         }
     }
 
-    ProviderMonitor(vm,provider,compact=compactLandscape)
+    }
+    if (editorial) AuralisSignalReadout(vm, provider) else ProviderMonitor(vm,provider,compact=compactLandscape)
     var providerAction by remember(provider.id){mutableStateOf("")}
     HoldFullscreenOverlay(providerAction.isNotEmpty())
     var providerName by remember(provider.id){mutableStateOf(provider.tag)}
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())){
-        TextButton(onClick={providerName=provider.tag;providerAction="rename"}){Text("RENAME")}
-        TextButton(enabled=uiState.project.audioProviders.size<16,onClick={vm.duplicateAudioProvider(provider.index)}){Text("DUPLICATE")}
-        TextButton(onClick={providerAction="reset"}){Text("RESET")}
-        TextButton(enabled=uiState.project.audioProviders.size>1,onClick={providerAction="delete"}){Text("DELETE")}
+        TextButton(onClick={providerName=provider.tag;providerAction="rename"}){if (editorial) EditorialText("Rename") else Text("RENAME")}
+        TextButton(enabled=uiState.project.audioProviders.size<16,onClick={vm.duplicateAudioProvider(provider.index)}){if (editorial) EditorialText("Duplicate") else Text("DUPLICATE")}
+        TextButton(onClick={providerAction="reset"}){if (editorial) EditorialText("Reset") else Text("RESET")}
+        TextButton(enabled=uiState.project.audioProviders.size>1,onClick={providerAction="delete"}){if (editorial) EditorialText("Remove") else Text("DELETE")}
     }
     if(providerAction.isNotEmpty())AlertDialog(onDismissRequest={providerAction=""},title={Text(providerAction.uppercase()+" PROVIDER")},text={
         when(providerAction){
@@ -2182,7 +2210,8 @@ private fun AudioProviderEditorSection(
             onBeginDrag(); vm.updateAudioProvider(provider.index, false) { it.copy(beatRangeBarLast = v) }
         }, onCommit = onEndDrag)
     }
-    InspectorSectionGrid(sections, LocalInspectorQuery.current)
+    if (editorialScroll != null) AuralisInspectorChapters(sections, LocalInspectorQuery.current, editorialScroll, provider.id)
+    else InspectorSectionGrid(sections, LocalInspectorQuery.current)
 }
 
 internal fun toggleAccordion(sections: MutableMap<String, Boolean>, key: String) {
@@ -2634,5 +2663,7 @@ private fun LayerPresetLibrary(vm:StudioViewModel){
 @Composable
 internal fun AuralisAdvancedInspector(vm: StudioViewModel, state: StudioUiState, settings: AppSettings,
                                       modifier: Modifier, audioFirst: Boolean = false) {
-    Box(modifier) { PropertiesTab(vm, state, settings, compactLandscape = true, startProvider = audioFirst) }
+    Box(modifier.testTag("auralis_advanced_inspector")) {
+        PropertiesTab(vm, state, settings, compactLandscape = true, startProvider = audioFirst, editorial = true)
+    }
 }
