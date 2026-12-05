@@ -2,12 +2,16 @@ package com.auralis.app
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -29,6 +33,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.MediaItem
@@ -42,6 +48,7 @@ import com.auralis.app.visualizer.TemplateLoader
 import com.auralis.app.visualizer.VisualizerEngine
 import com.auralis.app.visualizer.VisualizerView
 import kotlinx.coroutines.delay
+import kotlin.math.max
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,6 +66,18 @@ private fun formatTime(ms: Long): String {
     return "%d:%02d".format(s / 60, s % 60)
 }
 
+/** Loads a gallery image, downsampled so huge photos do not exhaust memory. */
+private fun loadBitmap(context: Context, uri: Uri): ImageBitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    var sample = 1
+    while (max(bounds.outWidth, bounds.outHeight) / sample > 1600) sample *= 2
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    context.contentResolver.openInputStream(uri)?.use {
+        BitmapFactory.decodeStream(it, null, opts)?.asImageBitmap()
+    }
+}.getOrNull()
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AuralisApp() {
@@ -75,6 +94,7 @@ private fun AuralisApp() {
     var granted by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
+    var bgImage by remember { mutableStateOf<ImageBitmap?>(null) }
 
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
@@ -100,6 +120,9 @@ private fun AuralisApp() {
     }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         granted = r.entries.firstOrNull { it.key.contains("READ_") }?.value ?: false
+    }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) bgImage = loadBitmap(context, uri)
     }
     LaunchedEffect(Unit) { launcher.launch(permissions) }
     LaunchedEffect(granted) { if (granted) tracks = repo.loadTracks() }
@@ -150,12 +173,12 @@ private fun AuralisApp() {
 
     if (fullscreen) {
         Box(Modifier.fillMaxSize().clickable { fullscreen = false }) {
-            VisualizerView(template, engine)
+            VisualizerView(template, engine, background = bgImage)
         }
     } else {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Box(Modifier.fillMaxWidth().height(260.dp).clickable { fullscreen = true }) {
-                VisualizerView(template, engine)
+                VisualizerView(template, engine, background = bgImage)
             }
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -167,6 +190,19 @@ private fun AuralisApp() {
                         onClick = { template = t },
                         label = { Text(t.name) }
                     )
+                }
+                item {
+                    AssistChip(
+                        onClick = {
+                            imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        label = { Text(if (bgImage == null) "Background" else "Change background") }
+                    )
+                }
+                if (bgImage != null) {
+                    item {
+                        AssistChip(onClick = { bgImage = null }, label = { Text("Clear") })
+                    }
                 }
             }
 

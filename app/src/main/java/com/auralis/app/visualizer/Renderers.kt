@@ -11,6 +11,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -18,8 +20,11 @@ import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -27,7 +32,8 @@ import kotlin.math.sin
 fun VisualizerView(
     template: VisualizerTemplate,
     engine: VisualizerEngine,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    background: ImageBitmap? = null
 ) {
     val spectrum by engine.spectrum.collectAsState()
     val wave by engine.wave.collectAsState()
@@ -36,6 +42,7 @@ fun VisualizerView(
 
     Canvas(modifier.fillMaxSize()) {
         drawRect(template.background)
+        if (background != null) drawBackgroundImage(background)
         when (template.type) {
             VisualizerType.BARS -> drawBars(template, spectrum, smoothed)
             VisualizerType.WAVE -> drawWave(template, wave)
@@ -43,6 +50,21 @@ fun VisualizerView(
         }
         drawLayers(template, spectrum)
     }
+}
+
+/** Center-crops the image to fill the canvas, then dims it so the visuals stay readable. */
+private fun DrawScope.drawBackgroundImage(image: ImageBitmap) {
+    val scale = max(size.width / image.width, size.height / image.height)
+    val srcW = (size.width / scale).toInt().coerceIn(1, image.width)
+    val srcH = (size.height / scale).toInt().coerceIn(1, image.height)
+    drawImage(
+        image = image,
+        srcOffset = IntOffset((image.width - srcW) / 2, (image.height - srcH) / 2),
+        srcSize = IntSize(srcW, srcH),
+        dstOffset = IntOffset.Zero,
+        dstSize = IntSize(size.width.toInt(), size.height.toInt())
+    )
+    drawRect(Color.Black.copy(alpha = 0.45f))
 }
 
 private fun bin(spectrum: FloatArray, i: Int, count: Int): Float {
