@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -75,6 +76,12 @@ private fun AuralisApp() {
     var seekValue by remember { mutableFloatStateOf(0f) }
     var shuffleOn by remember { mutableStateOf(false) }
     var repeatAll by remember { mutableStateOf(false) }
+
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(tracks, query) {
+        if (query.isBlank()) tracks
+        else tracks.filter { it.title.contains(query, ignoreCase = true) || it.artist.contains(query, ignoreCase = true) }
+    }
 
     val permissions = remember {
         buildList {
@@ -208,20 +215,35 @@ private fun AuralisApp() {
         }
         HorizontalDivider()
 
-        if (tracks.isEmpty()) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            singleLine = true,
+            placeholder = { Text("Search songs or artists") },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+        )
+
+        if (filtered.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(if (granted) "No music found on this device" else "Allow audio access to see your music")
+                Text(
+                    when {
+                        !granted -> "Allow audio access to see your music"
+                        tracks.isEmpty() -> "No music found on this device"
+                        else -> "No songs match your search"
+                    }
+                )
             }
         } else {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(tracks, key = { it.id }) { track ->
+                items(filtered, key = { it.id }) { track ->
                     ListItem(
                         headlineContent = { Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingContent = { Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.clickable {
                             val c = controller ?: return@clickable
-                            c.setMediaItems(tracks.map { it.toMediaItem() }, tracks.indexOf(track), 0L)
+                            c.setMediaItems(filtered.map { it.toMediaItem() }, filtered.indexOf(track), 0L)
                             c.prepare()
                             c.play()
                         }
