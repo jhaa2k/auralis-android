@@ -1,0 +1,104 @@
+name: Port and validate Auralis Studio
+on:
+  push:
+    branches: [feat/auralis-studio]
+    paths: [.github/workflows/import-studio.yml]
+permissions:
+  contents: read
+concurrency:
+  group: import-auralis-studio
+  cancel-in-progress: false
+jobs:
+  port:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.port.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: port
+        name: Apply the port from pinned source
+        shell: bash
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/vexo-source"
+          source_sha=b1b1c6ae89352ef840db848f0dbd854374dc1d38
+          git init -q "$src"
+          git -C "$src" fetch --no-tags --depth=1 https://github.com/jhaa2k/Vexo-Audio-Visualization.git "$source_sha"
+          git -C "$src" checkout --detach FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = "$source_sha"
+          python3 tools/import-vexo-studio.py . "$src"
+          git add app .github/scripts tools/studio-fonts.txt gradle gradlew gradlew.bat build.gradle.kts gradle.properties settings.gradle.kts LICENSE README.md STUDIO_PORT.md
+          git diff --cached --check
+          git -c user.name=github-actions -c user.email=41898282+github-actions\[bot\]@users.noreply.github.com commit -m "Integrate Vexo editing controls into Auralis Studio"
+          git push origin HEAD:refs/heads/feat/auralis-studio
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+  build:
+    needs: port
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.port.outputs.sha }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - run: bash .github/scripts/gradle-ci.sh testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: auralis-studio-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: auralis-studio-validation
+          path: |
+            app/build/reports/lint-results-debug.*
+            app/build/test-results/testDebugUnitTest/
+          if-no-files-found: ignore
+  device:
+    needs: port
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 35]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.port.outputs.sha }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - run: bash .github/scripts/gradle-ci.sh assembleDebug assembleDebugAndroidTest
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect
+          script: bash .github/scripts/device-smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: studio-device-reports-api-${{ matrix.api }}
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+            emulator-logcat.txt
+            instrumentation-output.txt
+          if-no-files-found: ignore
