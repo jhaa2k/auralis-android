@@ -1,0 +1,2 @@
+{ "name": "Neon Bars", "type": "bars", "background": "#0B0B14",
+  "colors": ["#7C5CFF", "#38E1FF"], "barCount": 48, "smoothing": 0.6 }

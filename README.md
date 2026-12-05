@@ -1,0 +1,58 @@
+# Auralis
+
+An open-source Android music player with real-time audio visualizers and
+designer-friendly JSON templates.
+
+## Features (v0.1)
+
+- Plays music from your device (Media3 / ExoPlayer, background playback, media notification)
+- Live visualizers: bars, waveform and radial ring, driven by the player's audio session
+- Templates are plain JSON in `app/src/main/assets/templates/`, so you can add looks without code
+- Jetpack Compose UI, dark by default
+
+## Build
+
+1. Open the project in Android Studio (Koala or newer, JDK 17).
+2. Let it sync (it creates the Gradle wrapper for you).
+3. Run on a device or emulator with Android 8.0+ (API 26).
+
+Grant the audio and microphone permissions on first launch. The microphone
+permission is required by Android's `Visualizer` API; Auralis does not record audio.
+
+## Make your own template
+
+Add a file to `app/src/main/assets/templates/`:
+
+```json
+{
+  "name": "My Look",
+  "type": "bars",
+  "background": "#0B0B14",
+  "colors": ["#7C5CFF", "#38E1FF"],
+  "barCount": 48,
+  "smoothing": 0.6
+}
+```
+
+`type` is one of `bars`, `wave`, `circle`. `colors` is a gradient, 1 or more hex values.
+
+## Structure
+
+```
+app/src/main/java/com/auralis/app/
+  MainActivity.kt        UI
+  player/                PlaybackService (Media3)
+  data/                  MediaStore music library
+  visualizer/            capture engine, renderers, template loader
+```
+
+## Roadmap
+
+- Video export of the visualizer
+- Layers, images and text in templates
+- Playlists, queue and search
+- Template import/share
+
+## License
+
+MIT. Auralis is an independent project and is not affiliated with any other music player app.
