@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -69,6 +70,7 @@ private fun AuralisApp() {
     var currentId by remember { mutableStateOf<String?>(null) }
     var template by remember { mutableStateOf(templates.first()) }
     var granted by remember { mutableStateOf(false) }
+    var fullscreen by remember { mutableStateOf(false) }
 
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
@@ -139,124 +141,133 @@ private fun AuralisApp() {
     LaunchedEffect(sessionId, granted) { if (granted) engine.attach(sessionId) }
     DisposableEffect(Unit) { onDispose { engine.release() } }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Box(Modifier.fillMaxWidth().height(260.dp)) {
+    // Back exits fullscreen instead of closing the app.
+    BackHandler(enabled = fullscreen) { fullscreen = false }
+
+    if (fullscreen) {
+        Box(Modifier.fillMaxSize().clickable { fullscreen = false }) {
             VisualizerView(template, engine)
         }
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(templates) { t ->
-                FilterChip(
-                    selected = t == template,
-                    onClick = { template = t },
-                    label = { Text(t.name) }
-                )
+    } else {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            Box(Modifier.fillMaxWidth().height(260.dp).clickable { fullscreen = true }) {
+                VisualizerView(template, engine)
             }
-        }
-
-        val current = tracks.firstOrNull { it.id.toString() == currentId }
-        val title = current?.let { "${it.title} \u00B7 ${it.artist}" } ?: "Pick a song"
-        Text(
-            title,
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.titleMedium
-        )
-
-        Slider(
-            value = if (seeking) seekValue else positionMs.toFloat().coerceAtMost(durationMs.coerceAtLeast(1L).toFloat()),
-            onValueChange = { seeking = true; seekValue = it },
-            onValueChangeFinished = {
-                controller?.seekTo(seekValue.toLong())
-                positionMs = seekValue.toLong()
-                seeking = false
-            },
-            valueRange = 0f..durationMs.coerceAtLeast(1L).toFloat(),
-            enabled = durationMs > 0,
-            modifier = Modifier.padding(horizontal = 16.dp)
-        )
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(formatTime(if (seeking) seekValue.toLong() else positionMs), style = MaterialTheme.typography.labelSmall)
-            Text(formatTime(durationMs), style = MaterialTheme.typography.labelSmall)
-        }
-
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            IconButton(onClick = { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }) {
-                Icon(
-                    Icons.Filled.Shuffle, "Shuffle",
-                    tint = if (shuffleOn) MaterialTheme.colorScheme.primary else LocalContentColor.current
-                )
-            }
-            IconButton(onClick = { controller?.seekToPreviousMediaItem() }) {
-                Icon(Icons.Filled.SkipPrevious, "Previous")
-            }
-            IconButton(onClick = { controller?.let { if (it.isPlaying) it.pause() else it.play() } }) {
-                Icon(if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play or pause")
-            }
-            IconButton(onClick = { controller?.seekToNextMediaItem() }) {
-                Icon(Icons.Filled.SkipNext, "Next")
-            }
-            IconButton(onClick = {
-                controller?.let {
-                    it.repeatMode = if (it.repeatMode == Player.REPEAT_MODE_ALL) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ALL
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(templates) { t ->
+                    FilterChip(
+                        selected = t == template,
+                        onClick = { template = t },
+                        label = { Text(t.name) }
+                    )
                 }
-            }) {
-                Icon(
-                    Icons.Filled.Repeat, "Repeat",
-                    tint = if (repeatAll) MaterialTheme.colorScheme.primary else LocalContentColor.current
-                )
             }
-        }
-        HorizontalDivider()
 
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            singleLine = true,
-            placeholder = { Text("Search songs or artists") },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-        )
+            val current = tracks.firstOrNull { it.id.toString() == currentId }
+            val title = current?.let { "${it.title} \u00B7 ${it.artist}" } ?: "Pick a song"
+            Text(
+                title,
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleMedium
+            )
 
-        if (filtered.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    when {
-                        !granted -> "Allow audio access to see your music"
-                        tracks.isEmpty() -> "No music found on this device"
-                        else -> "No songs match your search"
+            Slider(
+                value = if (seeking) seekValue else positionMs.toFloat().coerceAtMost(durationMs.coerceAtLeast(1L).toFloat()),
+                onValueChange = { seeking = true; seekValue = it },
+                onValueChangeFinished = {
+                    controller?.seekTo(seekValue.toLong())
+                    positionMs = seekValue.toLong()
+                    seeking = false
+                },
+                valueRange = 0f..durationMs.coerceAtLeast(1L).toFloat(),
+                enabled = durationMs > 0,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(formatTime(if (seeking) seekValue.toLong() else positionMs), style = MaterialTheme.typography.labelSmall)
+                Text(formatTime(durationMs), style = MaterialTheme.typography.labelSmall)
+            }
+
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                IconButton(onClick = { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }) {
+                    Icon(
+                        Icons.Filled.Shuffle, "Shuffle",
+                        tint = if (shuffleOn) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                    )
+                }
+                IconButton(onClick = { controller?.seekToPreviousMediaItem() }) {
+                    Icon(Icons.Filled.SkipPrevious, "Previous")
+                }
+                IconButton(onClick = { controller?.let { if (it.isPlaying) it.pause() else it.play() } }) {
+                    Icon(if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play or pause")
+                }
+                IconButton(onClick = { controller?.seekToNextMediaItem() }) {
+                    Icon(Icons.Filled.SkipNext, "Next")
+                }
+                IconButton(onClick = {
+                    controller?.let {
+                        it.repeatMode = if (it.repeatMode == Player.REPEAT_MODE_ALL) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ALL
                     }
-                )
+                }) {
+                    Icon(
+                        Icons.Filled.Repeat, "Repeat",
+                        tint = if (repeatAll) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                    )
+                }
             }
-        } else {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(filtered, key = { it.id }) { track ->
-                    val isCurrent = track.id.toString() == currentId
-                    ListItem(
-                        headlineContent = {
-                            Text(
-                                track.title,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = if (isCurrent) MaterialTheme.colorScheme.primary else Color.Unspecified
-                            )
-                        },
-                        supportingContent = { Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.clickable {
-                            val c = controller ?: return@clickable
-                            c.setMediaItems(filtered.map { it.toMediaItem() }, filtered.indexOf(track), 0L)
-                            c.prepare()
-                            c.play()
+            HorizontalDivider()
+
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                placeholder = { Text("Search songs or artists") },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+
+            if (filtered.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        when {
+                            !granted -> "Allow audio access to see your music"
+                            tracks.isEmpty() -> "No music found on this device"
+                            else -> "No songs match your search"
                         }
                     )
+                }
+            } else {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    items(filtered, key = { it.id }) { track ->
+                        val isCurrent = track.id.toString() == currentId
+                        ListItem(
+                            headlineContent = {
+                                Text(
+                                    track.title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = if (isCurrent) MaterialTheme.colorScheme.primary else Color.Unspecified
+                                )
+                            },
+                            supportingContent = { Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            modifier = Modifier.clickable {
+                                val c = controller ?: return@clickable
+                                c.setMediaItems(filtered.map { it.toMediaItem() }, filtered.indexOf(track), 0L)
+                                c.prepare()
+                                c.play()
+                            }
+                        )
+                    }
                 }
             }
         }
