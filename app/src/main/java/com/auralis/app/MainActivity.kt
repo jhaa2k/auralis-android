@@ -16,6 +16,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.*
@@ -35,6 +37,7 @@ import com.auralis.app.player.PlaybackService
 import com.auralis.app.visualizer.TemplateLoader
 import com.auralis.app.visualizer.VisualizerEngine
 import com.auralis.app.visualizer.VisualizerView
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,6 +48,11 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+}
+
+private fun formatTime(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    return "%d:%02d".format(s / 60, s % 60)
 }
 
 @Composable
@@ -60,6 +68,13 @@ private fun AuralisApp() {
     var currentId by remember { mutableStateOf<String?>(null) }
     var template by remember { mutableStateOf(templates.first()) }
     var granted by remember { mutableStateOf(false) }
+
+    var positionMs by remember { mutableLongStateOf(0L) }
+    var durationMs by remember { mutableLongStateOf(0L) }
+    var seeking by remember { mutableStateOf(false) }
+    var seekValue by remember { mutableFloatStateOf(0f) }
+    var shuffleOn by remember { mutableStateOf(false) }
+    var repeatAll by remember { mutableStateOf(false) }
 
     val permissions = remember {
         buildList {
@@ -85,14 +100,30 @@ private fun AuralisApp() {
             c.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
                 override fun onMediaItemTransition(item: MediaItem?, reason: Int) { currentId = item?.mediaId }
+                override fun onShuffleModeEnabledChanged(enabled: Boolean) { shuffleOn = enabled }
+                override fun onRepeatModeChanged(repeatMode: Int) { repeatAll = repeatMode == Player.REPEAT_MODE_ALL }
             })
             isPlaying = c.isPlaying
             currentId = c.currentMediaItem?.mediaId
+            shuffleOn = c.shuffleModeEnabled
+            repeatAll = c.repeatMode == Player.REPEAT_MODE_ALL
             controller = c
         }, androidx.core.content.ContextCompat.getMainExecutor(context))
         onDispose {
             MediaController.releaseFuture(future)
             controller = null
+        }
+    }
+
+    // Poll playback position for the seek bar.
+    LaunchedEffect(controller) {
+        val c = controller ?: return@LaunchedEffect
+        while (true) {
+            if (!seeking) {
+                positionMs = c.currentPosition
+                durationMs = if (c.duration > 0) c.duration else 0L
+            }
+            delay(250)
         }
     }
 
@@ -119,12 +150,42 @@ private fun AuralisApp() {
         }
 
         val title = tracks.firstOrNull { it.id.toString() == currentId }?.title ?: "Pick a song"
+        Text(
+            title,
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.titleMedium
+        )
+
+        Slider(
+            value = if (seeking) seekValue else positionMs.toFloat().coerceAtMost(durationMs.coerceAtLeast(1L).toFloat()),
+            onValueChange = { seeking = true; seekValue = it },
+            onValueChangeFinished = {
+                controller?.seekTo(seekValue.toLong())
+                positionMs = seekValue.toLong()
+                seeking = false
+            },
+            valueRange = 0f..durationMs.coerceAtLeast(1L).toFloat(),
+            enabled = durationMs > 0,
+            modifier = Modifier.padding(horizontal = 16.dp)
+        )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(formatTime(if (seeking) seekValue.toLong() else positionMs), style = MaterialTheme.typography.labelSmall)
+            Text(formatTime(durationMs), style = MaterialTheme.typography.labelSmall)
+        }
+
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            Text(title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.titleMedium)
+            IconButton(onClick = { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }) {
+                Icon(
+                    Icons.Filled.Shuffle, "Shuffle",
+                    tint = if (shuffleOn) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                )
+            }
             IconButton(onClick = { controller?.seekToPreviousMediaItem() }) {
                 Icon(Icons.Filled.SkipPrevious, "Previous")
             }
@@ -133,6 +194,16 @@ private fun AuralisApp() {
             }
             IconButton(onClick = { controller?.seekToNextMediaItem() }) {
                 Icon(Icons.Filled.SkipNext, "Next")
+            }
+            IconButton(onClick = {
+                controller?.let {
+                    it.repeatMode = if (it.repeatMode == Player.REPEAT_MODE_ALL) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ALL
+                }
+            }) {
+                Icon(
+                    Icons.Filled.Repeat, "Repeat",
+                    tint = if (repeatAll) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                )
             }
         }
         HorizontalDivider()
