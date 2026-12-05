@@ -156,7 +156,8 @@ private fun AuralisApp() {
             }
         }
 
-        val title = tracks.firstOrNull { it.id.toString() == currentId }?.title ?: "Pick a song"
+        val current = tracks.firstOrNull { it.id.toString() == currentId }
+        val title = current?.let { "${it.title} \u00B7 ${it.artist}" } ?: "Pick a song"
         Text(
             title,
             Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -237,8 +238,16 @@ private fun AuralisApp() {
         } else {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
                 items(filtered, key = { it.id }) { track ->
+                    val isCurrent = track.id.toString() == currentId
                     ListItem(
-                        headlineContent = { Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        headlineContent = {
+                            Text(
+                                track.title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = if (isCurrent) MaterialTheme.colorScheme.primary else Color.Unspecified
+                            )
+                        },
                         supportingContent = { Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.clickable {
