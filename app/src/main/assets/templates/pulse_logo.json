@@ -1,0 +1,7 @@
+{ "name": "Pulse Logo", "type": "circle", "background": "#0A0A12",
+  "colors": ["#FF5CAA", "#7C5CFF", "#38E1FF"], "barCount": 64, "smoothing": 0.7,
+  "layers": [
+    { "type": "circle", "x": 0.5, "y": 0.5, "size": 0.14, "color": "#FF5CAA", "reactive": true },
+    { "type": "text", "text": "AURALIS", "x": 0.5, "y": 0.53, "size": 0.06, "color": "#0A0A12" },
+    { "type": "rect", "x": 0.5, "y": 0.5, "size": 0.4, "color": "#26264A", "stroke": 2 }
+  ] }

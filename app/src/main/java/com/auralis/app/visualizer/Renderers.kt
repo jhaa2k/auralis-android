@@ -14,7 +14,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
@@ -38,6 +41,7 @@ fun VisualizerView(
             VisualizerType.WAVE -> drawWave(template, wave)
             VisualizerType.CIRCLE -> drawRadial(template, spectrum, smoothed)
         }
+        drawLayers(template, spectrum)
     }
 }
 
@@ -104,4 +108,40 @@ private fun DrawScope.drawRadial(t: VisualizerTemplate, spectrum: FloatArray, bu
         )
     }
     drawCircle(t.colors.first(), radius = base - 8f, center = center, style = Stroke(width = 3f))
+}
+
+/** Draws the template's decorative layers; reactive ones pulse with the bass. */
+private fun DrawScope.drawLayers(t: VisualizerTemplate, spectrum: FloatArray) {
+    if (t.layers.isEmpty()) return
+    val bass = if (spectrum.isEmpty()) 0f else spectrum.take(6).average().toFloat()
+    val minDim = min(size.width, size.height)
+    for (layer in t.layers) {
+        val scale = if (layer.reactive) 1f + bass * 0.35f else 1f
+        val c = Offset(size.width * layer.x, size.height * layer.y)
+        when (layer.type) {
+            LayerType.CIRCLE -> {
+                val r = minDim * layer.size * scale
+                if (layer.stroke > 0f) drawCircle(layer.color, r, c, style = Stroke(layer.stroke))
+                else drawCircle(layer.color, r, c)
+            }
+            LayerType.RECT -> {
+                val s = minDim * layer.size * 2f * scale
+                drawRect(
+                    color = layer.color,
+                    topLeft = Offset(c.x - s / 2, c.y - s / 2),
+                    size = Size(s, s),
+                    style = if (layer.stroke > 0f) Stroke(layer.stroke) else Fill
+                )
+            }
+            LayerType.TEXT -> {
+                val paint = android.graphics.Paint().apply {
+                    color = layer.color.toArgb()
+                    textSize = minDim * layer.size * scale
+                    textAlign = android.graphics.Paint.Align.CENTER
+                    isAntiAlias = true
+                }
+                drawContext.canvas.nativeCanvas.drawText(layer.text, c.x, c.y, paint)
+            }
+        }
+    }
 }
