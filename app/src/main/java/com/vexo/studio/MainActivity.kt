@@ -417,7 +417,8 @@ private fun VexoRootApp(vm: StudioViewModel, settings:com.vexo.studio.model.AppS
             }
             }
             val banner = playback.errorMessage ?: uiState.statusBanner.takeUnless { uiState.isFullscreenPreview && playback.isPlaying }
-            if(banner!=null){
+            // The Studio desk reserves its own status space so messages cannot cover controls.
+            if(banner!=null && (uiState.navDestination != NavDestination.STUDIO || uiState.isFullscreenPreview)){
                 val isError=playback.errorMessage!=null||banner.contains("failed",true)||banner.contains("error",true)
                 val tint=if(isError)palette.danger else palette.accent
                 Surface(modifier=Modifier.align(Alignment.TopCenter).padding(horizontal=12.dp,vertical=8.dp),shape=palette.shape,color=palette.panelElevated,shadowElevation=8.dp,border=androidx.compose.foundation.BorderStroke(1.dp,tint.copy(alpha=.65f))){

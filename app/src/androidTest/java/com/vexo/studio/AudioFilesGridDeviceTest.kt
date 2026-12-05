@@ -46,8 +46,10 @@ class AudioFilesGridDeviceTest {
                     vm.resolveProjectSwitch(save = false, discard = true)
                     draftId = vm.uiState.value.project.id
                     assertTrue(vm.uiState.value.unsaved)
+                    assertTrue(vm.uiState.value.statusBanner?.contains("Unsaved draft") == true)
                 }
-                compose.onNode(hasContentDescription("Studio menu")).performClick()
+                showTag("auralis_status")
+                compose.onNode(hasContentDescription("Studio menu") and hasClickAction()).assertIsDisplayed().performClick()
                 val library = compose.onNode(hasText("Project library", ignoreCase = true) and hasClickAction())
                 compose.waitUntil(15_000) { runCatching { library.assertIsDisplayed() }.isSuccess }
                 library.performClick()

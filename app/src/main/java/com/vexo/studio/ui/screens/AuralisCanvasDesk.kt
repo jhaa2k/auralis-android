@@ -109,6 +109,25 @@ internal fun AuralisCanvasDesk(
                         Text(if (export.isRunning) "Rendering" else "Export", maxLines = 1)
                     }
                 }
+                // Reserve a row rather than layering transient messages over the header.
+                (playback.errorMessage ?: state.statusBanner)?.let { message ->
+                    val error = playback.errorMessage != null ||
+                        message.contains("failed", ignoreCase = true) || message.contains("error", ignoreCase = true)
+                    val tint = if (error) colors.danger else colors.accent
+                    Surface(Modifier.fillMaxWidth().padding(bottom = 5.dp).testTag("auralis_status"),
+                        color = colors.panel, shape = RoundedCornerShape(9.dp),
+                        border = BorderStroke(1.dp, tint.copy(alpha = .38f))) {
+                        Row(Modifier.fillMaxWidth().padding(start = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.Info, null, tint = tint, modifier = Modifier.size(16.dp))
+                            Text(message, color = colors.textPrimary, style = MaterialTheme.typography.labelMedium,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(start = 7.dp))
+                            DeskIcon(Icons.Default.Close, "Dismiss message") {
+                                vm.clearBanner(); vm.playbackController.clearError()
+                            }
+                        }
+                    }
+                }
                 val stage: @Composable (Modifier) -> Unit = { m -> DeskStage(vm, state, playback, scene, settings, landscape, pickAudio, { sheet = "Canvas" }, m) }
                 val workbench: @Composable (Modifier) -> Unit = { m ->
                     Column(m) {
