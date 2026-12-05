@@ -30,7 +30,7 @@ jobs:
           test "$(git -C "$src" rev-parse HEAD)" = "$source_sha"
           python3 tools/import-vexo-studio.py . "$src"
           git add app .github/scripts tools/studio-fonts.txt gradle gradlew gradlew.bat build.gradle.kts gradle.properties settings.gradle.kts LICENSE README.md STUDIO_PORT.md
-          git diff --cached --check
+          git -c core.whitespace=cr-at-eol diff --cached --check
           git -c user.name=github-actions -c user.email=41898282+github-actions\[bot\]@users.noreply.github.com commit -m "Integrate Vexo editing controls into Auralis Studio"
           git push origin HEAD:refs/heads/feat/auralis-studio
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
