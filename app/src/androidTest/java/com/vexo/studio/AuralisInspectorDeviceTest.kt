@@ -20,6 +20,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.vexo.studio.ui.StudioViewModel
+import com.vexo.studio.model.LayerConfig
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -85,4 +86,36 @@ class AuralisInspectorDeviceTest {
             compose.onNode(hasText("Sampling and spectrum") and hasClickAction()).assertDoesNotExist()
         }
     }
+
+    @Test fun documentedParticleSizeControlEditsSelectedLayer() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        if (Build.VERSION.SDK_INT >= 33) {
+            instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            fun clickInScroll(text: String) {
+                val matcher = hasText(text, ignoreCase = true) and hasClickAction()
+                compose.waitUntil(15_000) { runCatching { compose.onNode(matcher).assertExists() }.isSuccess }
+                compose.onNode(matcher).performScrollTo().performClick()
+            }
+            compose.waitUntil(15_000) { runCatching { compose.onNodeWithTag("auralis_stage").assertExists() }.isSuccess }
+            compose.onNode(hasContentDescription("Add layer") and hasClickAction()).performClick()
+            clickInScroll("Particles")
+            clickInScroll("All controls")
+            clickInScroll("Particle size and fades")
+            val increment = hasContentDescription("Increase End Size Z Factor", ignoreCase = true)
+            compose.waitUntil(15_000) { runCatching { compose.onNode(increment).assertExists() }.isSuccess }
+
+            var original = 0f
+            scenario.onActivity {
+                original = (ViewModelProvider(it)[StudioViewModel::class.java].currentSelectedLayer()?.config as LayerConfig.Particles).endSizeZFactor
+            }
+            compose.onNode(increment).performScrollTo().performClick()
+            scenario.onActivity {
+                val cfg = ViewModelProvider(it)[StudioViewModel::class.java].currentSelectedLayer()?.config as LayerConfig.Particles
+                assertEquals(original + .01f, cfg.endSizeZFactor, .0001f)
+            }
+        }
+    }
+
 }

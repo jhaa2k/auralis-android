@@ -25,7 +25,7 @@ class Phase75InspectorControlsTest{
         assertEquals(1f,balanced,0f)
     }
     @Test fun addedControlsAreDiscoverable(){
-        for((section,query) in listOf("Image animation" to "GIF Speed","Secondary segment" to "alternating direction","Motion & forces" to "frequency random","Size & fading" to "size aspect ratio","Blur parameters" to "glow 2 scale y","Channel offsets" to "rgb multiplier audio binding")){
+        for((section,query) in listOf("Image animation" to "GIF Speed","Secondary segment" to "alternating direction","Particle side wave" to "frequency random","Size & fading" to "size aspect ratio","Blur glow layers" to "glow 2 scale y","Channel offsets" to "rgb multiplier audio binding")){
             assertTrue("$section / $query",InspectorSearch.matches(section,query))
         }
     }

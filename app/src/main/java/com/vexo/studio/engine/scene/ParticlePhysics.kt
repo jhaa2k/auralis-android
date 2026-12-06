@@ -34,10 +34,10 @@ object ParticlePhysics{
         emitterWidth=v(c.emitterWidth,1f,0f,4f),emitterHeight=v(c.emitterHeight,1f,0f,4f),
         emitterAngle=v(c.emitterAngle,0f,-360f,360f),directionSpread=v(c.directionSpread,37f,0f,360f),
         drag=v(c.drag,0f,0f,10f),centerForce=v(c.centerForce,0f,-3f,3f),turbulence=v(c.turbulence,0f,0f,3f),
-        perspectiveDepth=v(c.perspectiveDepth,900f,0f,2000f),perspectiveFov=v(c.perspectiveFov,48.75f,20f,150f),
+        perspectiveDepth=v(c.perspectiveDepth,900f,0f,2000f),perspectiveFov=v(c.perspectiveFov,48.75f,20f,180f),
         nearCameraFadeOutDistance=v(c.nearCameraFadeOutDistance,75f,0f,10000f),
         startSize=v(c.startSize,2f,0f,100f),fadeInSize=v(c.fadeInSize,3f,0f,100f),endSize=v(c.endSize,4f,0f,100f),
-        endSizeRandom=v(c.endSizeRandom,0f,0f,100f),fadeInAndOutTime=v(c.fadeInAndOutTime,.15f,.02f,.49f),
+        endSizeRandom=v(c.endSizeRandom,0f,0f,100f),endSizeZFactor=v(c.endSizeZFactor,0f,0f,40f),fadeInAndOutTime=v(c.fadeInAndOutTime,.15f,0f,.5f),
         particleScale=v(c.particleScale,.65f,0f,10f),sideSineWaveFreq=v(c.sideSineWaveFreq,0f,-1000f,1000f),
         sideSineWaveMag=v(c.sideSineWaveMag,0f,-1000f,1000f),
         sideSineWaveFreqRandom=v(c.sideSineWaveFreqRandom,0f,-1000f,1000f),sideSineWaveMagRandom=v(c.sideSineWaveMagRandom,0f,-1000f,1000f)

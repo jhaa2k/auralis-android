@@ -5,6 +5,18 @@ import kotlin.math.*
 
 /** Shared triangle geometry for live preview, export and sample gallery. */
 object SpectrumStudioMesh {
+    // One continuous A outline, sampled by arc length so the bars have even
+    // density along the legs and the crossbar. Deliberately original geometry.
+    private val letterOutline = requireNotNull(CustomSpectrumPath.create(listOf(
+        SpectrumPathPoint(-.34f, .32f), SpectrumPathPoint(-.075f, -.34f),
+        SpectrumPathPoint(.075f, -.34f), SpectrumPathPoint(.34f, .32f),
+        SpectrumPathPoint(.18f, .32f), SpectrumPathPoint(.105f, .14f),
+        SpectrumPathPoint(-.105f, .14f), SpectrumPathPoint(-.18f, .32f),
+    ), closed = true))
+
+    internal fun letterPoint(t: Float, gap: Float = 0f): SpectrumPathPoint = letterOutline.at(
+        (gap.coerceIn(0f, .9f) * .5f + t.coerceIn(0f, 1f) * (1f - gap.coerceIn(0f, .9f)))
+    )
     private data class P(val x:Float,val y:Float){
         operator fun plus(p:P)=P(x+p.x,y+p.y)
         operator fun minus(p:P)=P(x-p.x,y-p.y)
@@ -17,7 +29,7 @@ object SpectrumStudioMesh {
         fun mix(t:Float)=base+(tip-base)*t
     }
     private fun closed(c:LayerConfig.Bars,custom:CustomSpectrumPath?)=if(custom!=null) c.customPathClosed else c.pathGap<=.0001f&&when(c.creativePath){
-        CreativeSpectrumPath.LEGACY->c.shapePath==BarsShapePath.CIRCLE||c.shapePath==BarsShapePath.SIDED_POLYGON
+        CreativeSpectrumPath.LEGACY->c.shapePath in setOf(BarsShapePath.CIRCLE, BarsShapePath.SIDED_POLYGON, BarsShapePath.LETTER)
         CreativeSpectrumPath.ARC,CreativeSpectrumPath.SPIRAL,CreativeSpectrumPath.SINE,CreativeSpectrumPath.DIAGONAL,CreativeSpectrumPath.ZIGZAG->false
         else->true
     }
@@ -49,7 +61,13 @@ object SpectrumStudioMesh {
                 return P(w*.5f+p.x*(if(horizontal)w else dim),h*.5f+p.y*dim)
             }
             if(c.shapePath==BarsShapePath.VERTICAL_LINE)return P(w*.5f,h*(.07f+.86f*u))
-            if(c.shapePath==BarsShapePath.HORIZONTAL_LINE||c.shapePath==BarsShapePath.LETTER)return P(w*(.07f+.86f*u),h*.5f)
+            if(c.shapePath==BarsShapePath.HORIZONTAL_LINE)return P(w*(.07f+.86f*u),h*.5f)
+            if (c.shapePath == BarsShapePath.LETTER) {
+                val p = letterPoint(u, c.pathGap)
+                val angle = c.pathAngleDeg * PI.toFloat() / 180f
+                return P(w * .5f + (p.x * cos(angle) - p.y * sin(angle)) * dim,
+                    h * .5f + (p.x * sin(angle) + p.y * cos(angle)) * dim)
+            }
             val a=u*2f*PI.toFloat()*(1f-c.pathGap.coerceIn(0f,.9f))+c.pathAngleDeg*PI.toFloat()/180f
             var r=c.circleRadius*dim
             if(c.shapePath==BarsShapePath.SIDED_POLYGON){val sector=2f*PI.toFloat()/c.polygonSides.coerceIn(3,24);val local=((a%sector)+sector)%sector-sector*.5f;r*=cos(sector*.5f)/cos(local).coerceAtLeast(.2f)}

@@ -32,11 +32,4 @@ if (( result == 0 )) &&
         rm -f auralis-canvas-preview.png
     fi
 fi
-if (( result == 0 )); then
-    timeout 18s adb pull /sdcard/auralis-classic-preview.png auralis-classic-preview.png >/dev/null 2>&1 || true
-    if [[ -f auralis-classic-preview.png ]] &&
-       [[ "$(od -An -N8 -tx1 auralis-classic-preview.png | tr -d ' \n')" != 89504e470d0a1a0a ]]; then
-        rm -f auralis-classic-preview.png
-    fi
-fi
 exit "$result"

@@ -225,10 +225,6 @@ private fun AuralisRootApp(vm: StudioViewModel, settings:com.vexo.studio.model.A
             },
             pickOutput = { exportDestPicker.launch(com.vexo.studio.export.ExportFileName.normalize(uiState.project.exportSettings.outputFileName)) },
             rename = { showRenameProject = true },
-            classic = {
-                vm.playbackController.player.pause()
-                context.startActivity(android.content.Intent(context, com.auralis.app.MainActivity::class.java))
-            },
         )
     }
 

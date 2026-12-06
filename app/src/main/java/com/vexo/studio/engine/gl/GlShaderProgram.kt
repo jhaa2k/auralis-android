@@ -154,6 +154,7 @@ object VexoShaders {
         uniform vec2 uUvScale;
         uniform vec2 uImageBlurStep;
         uniform float uKeyStrength;
+        uniform float uKeyAlphaGain;
         uniform float uReveal;
         uniform int uCreativeGradient;
         uniform int uCreativeDistortion;
@@ -313,9 +314,12 @@ object VexoShaders {
             if(uFinishing.z>0.0)satColor+=(noise(floor(uv*uCreativeResolution)+floor(uDistort.z*24.0))-0.5)*uFinishing.z*0.25;
             satColor=clamp(satColor,0.0,1.0);
             float coverageTotal = clamp(uTint.a*uOpacity,0.0,1.0);
+            float keyCoverage = 1.0;
             if (uColorKeyEnabled == 1) {
                 float dist = distance(straightColor, uKeyColor);
-                coverageTotal *= mix(1.0, smoothstep(0.12, 0.32, dist), uImageFxEnabled == 1 ? clamp(uKeyStrength, 0.0, 1.0) : 1.0);
+                float strength = uImageFxEnabled == 1 ? clamp(uKeyStrength, 0.0, 4.0) : 1.0;
+                float width = 1.0 + (max(1.0, strength) - 1.0) * 0.5;
+                keyCoverage = mix(1.0, smoothstep(0.12 * width, 0.32 * width, dist), min(strength, 1.0));
             }
             if (uMaskEnabled == 1) {
                 vec2 maskBase = uv;
@@ -350,8 +354,10 @@ object VexoShaders {
                 && all(equal(uGrade,vec4(0.0,1.0,0.0,0.0)))
                 && all(equal(uFinishing,vec3(0.0)));
             vec3 premul=neutral?tex.rgb:satColor*tex.a;
-            gl_FragColor = vec4(premul*uTint.rgb*coverageTotal*uGlowGain,
-                                tex.a*coverageTotal*min(1.0,uGlowGain));
+            float outputAlpha = min(1.0, tex.a * keyCoverage * uKeyAlphaGain);
+            float pixelGain = uKeyAlphaGain > 1.0 && tex.a > 0.0 ? outputAlpha / tex.a : keyCoverage;
+            gl_FragColor = vec4(premul*uTint.rgb*coverageTotal*uGlowGain*pixelGain,
+                                outputAlpha*coverageTotal*min(1.0,uGlowGain));
         }
     """
 
@@ -374,8 +380,9 @@ object VexoShaders {
         uniform float uOpacity;
         varying vec4 vColor;
         varying vec2 vUv;
+        uniform int uFlipSpriteV;
         void main(){
-            vec4 sprite=texture2D(uTex,vUv);
+            vec4 sprite=texture2D(uTex,vec2(vUv.x,uFlipSpriteV == 1 ? 1.0-vUv.y : vUv.y));
             float a=vColor.a*uOpacity;
             gl_FragColor=vec4(sprite.rgb*vColor.rgb*a,sprite.a*a);
         }
@@ -479,6 +486,7 @@ object VexoShaders {
         uniform vec4 uColor0;
         uniform vec4 uColor1;
         uniform vec4 uColor2;
+        uniform vec4 uEffectTint;
         uniform float uOpacity;
         uniform int uAberrationMode;
         uniform float uMix;
@@ -507,7 +515,7 @@ object VexoShaders {
                        vec3(r.r, gc.g, b.b) * 0.5;
             if(uAberrationMode!=0)rgb=r.r*uColor0.rgb+gc.g*uColor1.rgb+b.b*uColor2.rgb;
             float a=max(r.a,max(gc.a,b.a));
-            gl_FragColor=mix(original,vec4(rgb,a),clamp(uMix,0.0,1.0))*uOpacity;
+            gl_FragColor=mix(original,vec4(rgb,a),clamp(uMix,0.0,1.0))*vec4(uEffectTint.rgb,1.0)*(uOpacity*uEffectTint.a);
         }
     """
 

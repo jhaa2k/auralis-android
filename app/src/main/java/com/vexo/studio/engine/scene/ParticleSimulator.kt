@@ -115,14 +115,14 @@ class ParticleSimulator(maxPool: Int = 3000) {
         previousLimit=limit
 
         val angleRad = Math.toRadians(cfg.vectorAngleDeg.toDouble()).toFloat()
-        val fovScale = 1f / tan(Math.toRadians((cfg.perspectiveFov.coerceIn(20f, 150f) * 0.5).toDouble())).toFloat()
+        val fovScale = 1f / tan(Math.toRadians((cfg.perspectiveFov.coerceIn(20f, 179.9f) * 0.5).toDouble())).toFloat()
         val depth = cfg.perspectiveDepth.coerceIn(0f, 2000f)
 
         val damping=kotlin.math.exp(-cfg.drag.coerceIn(0f,10f)*cappedDt)
         val centerForce=cfg.centerForce.coerceIn(-3f,3f)
         val turbulence=cfg.turbulence.coerceIn(0f,3f)
         val near=cfg.nearCameraFadeOutDistance.coerceAtLeast(0f)
-        val fadeTime = cfg.fadeInAndOutTime.coerceIn(0.02f, 0.49f)
+        val fadeTime = cfg.fadeInAndOutTime.coerceIn(0f, 0.5f)
         val sizeGain=ParticleCreativeTools.sizeGain(cfg.reactiveSize,energy)
         val opacityGain=ParticleCreativeTools.opacityGain(cfg.reactiveOpacity,energy)
         var currentCount = 0
@@ -196,11 +196,13 @@ class ParticleSimulator(maxPool: Int = 3000) {
 
             val alphaEnv = when {
                 p < fadeTime -> p / fadeTime
-                p > 1f - fadeTime -> (1f - p) / fadeTime
+                fadeTime > 0f && p > 1f - fadeTime -> (1f - p) / fadeTime
                 else -> 1f
             }.coerceIn(0f, 1f)
 
-            val size = if(p<fadeTime) cfg.startSize+(cfg.fadeInSize-cfg.startSize)*(p/fadeTime) else cfg.fadeInSize+(cfg.endSize+sizeRand[i]-cfg.fadeInSize)*((p-fadeTime)/(1f-fadeTime))
+            // Depth affects only the end key; 2D emitters and existing scenes stay unchanged.
+            val depthSize = if (depth > 0f) (1f - zCoord / depth).coerceIn(-1f, 1f) * cfg.endSizeZFactor else 0f
+            val size = if(p<fadeTime) cfg.startSize+(cfg.fadeInSize-cfg.startSize)*(p/fadeTime) else cfg.fadeInSize+((cfg.endSize+sizeRand[i]+depthSize).coerceAtLeast(0f)-cfg.fadeInSize)*((p-fadeTime)/(1f-fadeTime))
             val sz = size * cfg.particleScale * persp * 0.012f * sizeGain
 
             if(!sx.isFinite()||!sy.isFinite()||!sz.isFinite()||!alphaEnv.isFinite()||!nearAlpha.isFinite()){active[i]=false;continue}

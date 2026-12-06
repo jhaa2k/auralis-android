@@ -76,5 +76,4 @@ jobs:
             emulator-logcat.txt
             instrumentation-output.txt
             auralis-canvas-preview.png
-            auralis-classic-preview.png
           if-no-files-found: ignore

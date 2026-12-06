@@ -1,12 +1,12 @@
 # Auralis Android
 
-Auralis has two Android workspaces. **Studio** is an editorial, canvas-first visualizer with a paper/ink interface, original Lookbook editions, precision layer controls, project archives, and on-device MP4 export. **Classic** is a separate local listening room with large album artwork, a queue, music library search, and fullscreen audio visuals.
+Auralis is a canvas-first Android visualizer with editable layers, device audio, original Lookbook editions, local project archives, and on-device MP4 export.
 
-- Open Classic from **Studio menu → Classic Auralis player**. The back button returns to the existing Studio session.
-- Use **Adjust → All controls** for advanced layer and composition properties, and **Sound → Audio routing** for FFT and audio-provider settings.
-- Studio's **Looks → Archive** retains compatibility presets. Existing project and preset files still import in their established formats.
-- Classic's visual direction takes inspiration from the [PrismPlayer screenshots](https://github.com/NauvalAssidq/PrismPlayer#screenshot-preview); no Prism code or artwork is used.
-- [Rendering/control provenance](STUDIO_PORT.md)
+- Use **Controls → All controls** for advanced layer and composition properties, and **Audio → Audio routing** for FFT and audio-provider settings.
+- Use **Audio** to import local audio and manage playback. Device Library access is optional.
+- **Presets → Archive** retains compatibility presets. Existing Studio projects and presets still import in their established formats.
+- [Signal Room layout and nine control groups](docs/signal-room.md)
+- [Rendering and control provenance](STUDIO_PORT.md)
 
 ## Build
 
@@ -18,42 +18,21 @@ Use JDK 21, Android SDK 36 and the included wrapper:
 ./gradlew :app:connectedDebugAndroidTest
 ```
 
-Minimum OS is Android 8.0 (API 26). Codec, EQ and visualization support vary by device. In Classic **Library**, allow media access to scan local songs. Classic **Visuals** can request microphone permission to read visualizer data from the player's audio session; it does not record audio.
+Minimum OS is Android 8.0 (API 26). Encoder and audio-effects support varies by device.
 
-## Make your own template
+## Customize and share
 
-Add a file to `app/src/main/assets/templates/`:
+Start with an edition from **Presets**, or add layers to a new project. Back up the whole project from **Studio menu → Project library**, or save and share a reusable look separately from **Presets**.
 
-```json
-{
-  "name": "My Look",
-  "type": "bars",
-  "background": "#0B0B14",
-  "colors": ["#7C5CFF", "#38E1FF"],
-  "barCount": 48,
-  "smoothing": 0.6
-}
+## Source structure
+
+```text
+app/src/main/java/com/vexo/studio/
+  MainActivity.kt        Auralis Studio launcher
+  ui/                    editor and controls
+  engine/                rendering and audio analysis
+  playback/              local audio and media session
+  export/                MP4 video export
 ```
 
-`type` is one of `bars`, `wave`, `circle`. `colors` is a gradient, 1 or more hex values.
-
-## Structure
-
-```
-app/src/main/java/com/auralis/app/
-  MainActivity.kt        UI
-  player/                PlaybackService (Media3)
-  data/                  MediaStore music library
-  visualizer/            capture engine, renderers, template loader
-```
-
-## Roadmap
-
-- Video export of the visualizer
-- Layers, images and text in templates
-- Playlists, queue and search
-- Template import/share
-
-## License
-
-MIT. Auralis is an independent project and is not affiliated with any other music player app.
+The installed application ID is `com.auralis.app`. See [provenance](STUDIO_PORT.md) for the inherited engine and original Auralis license notice.

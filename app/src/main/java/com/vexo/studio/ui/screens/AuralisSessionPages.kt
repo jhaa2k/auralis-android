@@ -1,6 +1,8 @@
 package com.vexo.studio.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -10,6 +12,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -33,8 +37,13 @@ import kotlin.math.roundToInt
 internal fun DeskPreferences(vm: StudioViewModel, state: StudioUiState, settings: AppSettings) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         PageChapter("01", "Appearance")
-        OptionStrip(listOf("Paper", "Ink"), if (settings.usesPaper()) "Paper" else "Ink", { it }) { choice ->
-            vm.updateSettings { it.copy(themePreset = if (choice == "Paper") ThemePreset.CLEAN_LIGHT else ThemePreset.MONOCHROME_DARK) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SessionThemeCard("Mist", settings.usesPaper(), Color(0xFFEDF3F1), Color(0xFF006254), Modifier.weight(1f)) {
+                vm.updateSettings { it.copy(themePreset = ThemePreset.CLEAN_LIGHT) }
+            }
+            SessionThemeCard("Night", !settings.usesPaper(), Color(0xFF101716), Color(0xFF77E2C6), Modifier.weight(1f)) {
+                vm.updateSettings { it.copy(themePreset = ThemePreset.MONOCHROME_DARK) }
+            }
         }
         Text("Accent", style = MaterialTheme.typography.bodySmall)
         val accents = listOf("Studio" to null, "Sky" to 0xFF1476B0.toInt(),
@@ -43,7 +52,7 @@ internal fun DeskPreferences(vm: StudioViewModel, state: StudioUiState, settings
         OptionStrip(accents, activeAccent ?: ("Custom" to settings.customAccentArgb), { it.first }) { (_, argb) ->
             vm.updateSettings { it.copy(customAccentAllThemes = argb != null, customAccentArgb = argb ?: it.customAccentArgb) }
         }
-        Text("Interface type", style = MaterialTheme.typography.bodySmall)
+        Text("Poppins · interface size", style = MaterialTheme.typography.bodySmall)
         OptionStrip(listOf(.9f, 1f, 1.1f, 1.2f), settings.uiTextScale, { "${(it * 100).roundToInt()}%" }) { scale ->
             vm.updateSettings { it.copy(uiTextScale = scale) }
         }
@@ -65,6 +74,26 @@ internal fun DeskPreferences(vm: StudioViewModel, state: StudioUiState, settings
         PageSwitch("Safe-area guides", state.project.canvas.showSafeAreaGuides) { vm.toggleSafeAreaGuides() }
         PageSwitch("Property hints", settings.showPropertyHelpHints) { value -> vm.updateSettings { it.copy(showPropertyHelpHints = value) } }
         Spacer(Modifier.height(6.dp))
+    }
+}
+
+@Composable
+private fun SessionThemeCard(
+    name: String, selected: Boolean, previewBg: Color, previewAccent: Color,
+    modifier: Modifier = Modifier, select: () -> Unit,
+) {
+    val p = LocalVexoPalette.current
+    Surface(onClick = select, modifier = modifier, color = p.panel,
+        shape = RoundedCornerShape(11.dp),
+        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) p.accent else p.border)) {
+        Column(Modifier.padding(7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth().height(28.dp).clip(RoundedCornerShape(7.dp)).background(previewBg)
+                .padding(5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(Modifier.size(13.dp).background(previewAccent, RoundedCornerShape(3.dp)))
+                Box(Modifier.width(23.dp).height(4.dp).background(previewAccent.copy(alpha = .6f), RoundedCornerShape(3.dp)))
+            }
+            Text(if (selected) "$name · active" else name, style = MaterialTheme.typography.labelMedium)
+        }
     }
 }
 
@@ -130,7 +159,7 @@ internal fun DeskOutput(vm: StudioViewModel, state: StudioUiState, playback: Pla
             LinearProgressIndicator(progress = { export.progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
             TextButton(onClick = vm::cancelVideoExport) { Text("Cancel render") }
         } else {
-            if (playback.queue.isEmpty()) Text("Add a track in Sound before rendering.", style = MaterialTheme.typography.bodySmall)
+            if (playback.queue.isEmpty()) Text("Add a track in Audio before rendering.", style = MaterialTheme.typography.bodySmall)
             export.errorMessage?.let { Text(it, color = p.danger) }
             if (export.publishedUri != null) Text("Video saved", color = p.accent)
             Button(onClick = { vm.startVideoExport(ExportFileName.normalize(name)) }, enabled = ready, modifier = Modifier.fillMaxWidth()) {

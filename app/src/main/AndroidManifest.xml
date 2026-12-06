@@ -36,21 +36,6 @@
             </intent-filter>
         </activity>
 
-        <activity
-            android:name="com.auralis.app.MainActivity"
-            android:label="Auralis Player"
-            android:exported="false"
-            android:theme="@style/Theme.Auralis" />
-
-        <service
-            android:name="com.auralis.app.player.PlaybackService"
-            android:exported="false"
-            android:foregroundServiceType="mediaPlayback">
-            <intent-filter>
-                <action android:name="androidx.media3.session.MediaSessionService" />
-            </intent-filter>
-        </service>
-
         <service
             android:name="com.vexo.studio.playback.VexoPlaybackService"
             android:exported="true"

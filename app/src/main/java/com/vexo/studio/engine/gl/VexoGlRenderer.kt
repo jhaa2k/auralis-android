@@ -171,6 +171,8 @@ class VexoGlRenderer(
     private var lastPositionMs = -1L
     private var lastArtworkVersion = -1
     private var artworkTexId = 0
+    private data class GeneratedArtworkKey(val title: String, val artist: String, val tint: Int, val shiftHue: Boolean, val noText: Boolean)
+    private val generatedArtwork = LinkedHashMap<GeneratedArtworkKey, Int>(16, .75f, true)
 
     fun submitSnapshot(snapshot: RenderSceneSnapshot) {
         pendingScene.set(snapshot)
@@ -285,6 +287,11 @@ class VexoGlRenderer(
             val ids = textureCache.values.toIntArray()
             GLES20.glDeleteTextures(ids.size, ids, 0)
             textureCache.clear()
+        }
+        if (generatedArtwork.isNotEmpty()) {
+            val ids = generatedArtwork.values.toIntArray()
+            GLES20.glDeleteTextures(ids.size, ids, 0)
+            generatedArtwork.clear()
         }
         if (artworkTexId != 0) {
             bitmapSizes.remove(artworkTexId);bitmapKeyColors.remove(artworkTexId)
@@ -531,12 +538,12 @@ class VexoGlRenderer(
                 val measured=cfg.copy(colorBlendOffset=MeasureEvaluator.colorProgress(cfg.colorBlendMeasure,cfg.colorBlendOffset+offset))
                 drawBarsLayer(c.id, com.vexo.studio.engine.scene.DynamicSpectrum.evaluate(measured,audioSnap,scene.trackMeta.positionMs), audioSnap, opacity, w, h,deltaSec)
             }
-            is LayerConfig.Image -> drawImageLayer(cfg, scene, MeasureEvaluator.colorProgress(cfg.measureColorBlend,scalar("imageColor",cfg.measureColorBlend)),scalar("imageCreative",cfg.creative.audio), scalar("imageAnimation",cfg.animationSpeedMeasure), opacity, w, h, compTextures)
+            is LayerConfig.Image -> drawImageLayer(cfg, scene, MeasureEvaluator.colorProgress(cfg.measureColorBlend,scalar("imageColor",cfg.measureColorBlend)),scalar("imageCreative",cfg.creative.audio), scalar("imageAnimation",cfg.animationSpeedMeasure), cfg.saturationMeasure?.takeUnless { it.measureWhat == com.vexo.studio.model.MeasureWhat.NOTHING }?.let { scalar("imageSaturation",it) } ?: cfg.saturation, opacity, w, h, compTextures)
             is LayerConfig.Text -> drawTextLayer(cfg, scene, scalar("textAnimation",cfg.animationAudio), opacity, w, h)
             is LayerConfig.Shape -> {
                 drawShapeLayer(cfg.copy(radius=(cfg.radius+scalar("shapeRadius",cfg.pulse)*.15f).coerceIn(.005f,.8f),strokeWidth=(cfg.strokeWidth+scalar("shapeStroke",cfg.strokePulse)*12f).coerceIn(0f,32f)),opacity,w,h,scene.trackMeta.positionMs)
             }
-            is LayerConfig.Particles -> drawParticlesLayer(c.id, cfg, scene, deltaSec, opacity, w, h,scalar("particleSpeed",cfg.measureOverallSpeed))
+            is LayerConfig.Particles -> drawParticlesLayer(c.id, cfg, scene, deltaSec, opacity, w, h,scalar("particleSpeed",cfg.measureOverallSpeed), compTextures)
             is LayerConfig.BlurEffect -> drawBlurEffect(cfg, scalar("blur",cfg.measureBlur), opacity, w, h, compTextures)
             is LayerConfig.RgbSplitEffect -> drawRgbSplitEffect(cfg,measured("rgbSplit",cfg.splitMeasure),
                 measured("rgbMultiplier",cfg.splitMultiplierMeasure).x,opacity,w,h,compTextures)
@@ -575,7 +582,7 @@ class VexoGlRenderer(
         val peaks=if(!cfg.signedWaveform && cfg.showPeaks && audioSnap!=null && audioSnap.peakBars.isNotEmpty())
             applyReactionDelay(peakKey,com.vexo.studio.engine.scene.SpectrumCreativeControls.resampleSpectrum(audioSnap.peakBars,count,cfg.spectrumSampling),delay,deltaSec,signature)
         else {barDelayHistory.remove(peakKey);null}
-        if(cfg.creativePath!=com.vexo.studio.model.CreativeSpectrumPath.LEGACY || cfg.creativeStyle!=com.vexo.studio.model.CreativeSpectrumStyle.BARS || cfg.sampleOffset!=0f || cfg.sampleRepeats!=1 || cfg.amplitudeCurve!=1f || cfg.baselineOffset!=0f || cfg.signedWaveform || cfg.curveSubdivisions!=1 || cfg.gradientRepeats!=1 || cfg.customPathEnabled || cfg.pathStretchX!=1f || cfg.pathStretchY!=1f || cfg.barStrokeWidth!=0f || cfg.barFillOpacity!=1f || cfg.barTipWidth!=1f || cfg.barGradientMode!=com.vexo.studio.model.SpectrumGradientMode.PATH || !cfg.waveSmoothJoins || cfg.limitWaveOvershoot || cfg.waveDashRatio!=1f || cfg.waveLineGap!=2.5f || cfg.waveRibbonWidth!=1f || cfg.waveCurveTension!=.5f || cfg.gradientCycle || cfg.peakMarkerStyle!=com.vexo.studio.model.SpectrumPeakStyle.LINE || cfg.peakMarkerWidth!=1f || cfg.peakMarkerThickness!=1f || cfg.peakMarkerOffset!=0f || cfg.peakMarkerColorArgb!=null || cfg.reactiveStroke!=0f){
+        if(cfg.shapePath==BarsShapePath.LETTER || cfg.creativePath!=com.vexo.studio.model.CreativeSpectrumPath.LEGACY || cfg.creativeStyle!=com.vexo.studio.model.CreativeSpectrumStyle.BARS || cfg.sampleOffset!=0f || cfg.sampleRepeats!=1 || cfg.amplitudeCurve!=1f || cfg.baselineOffset!=0f || cfg.signedWaveform || cfg.curveSubdivisions!=1 || cfg.gradientRepeats!=1 || cfg.customPathEnabled || cfg.pathStretchX!=1f || cfg.pathStretchY!=1f || cfg.barStrokeWidth!=0f || cfg.barFillOpacity!=1f || cfg.barTipWidth!=1f || cfg.barGradientMode!=com.vexo.studio.model.SpectrumGradientMode.PATH || !cfg.waveSmoothJoins || cfg.limitWaveOvershoot || cfg.waveDashRatio!=1f || cfg.waveLineGap!=2.5f || cfg.waveRibbonWidth!=1f || cfg.waveCurveTension!=.5f || cfg.gradientCycle || cfg.peakMarkerStyle!=com.vexo.studio.model.SpectrumPeakStyle.LINE || cfg.peakMarkerWidth!=1f || cfg.peakMarkerThickness!=1f || cfg.peakMarkerOffset!=0f || cfg.peakMarkerColorArgb!=null || cfg.reactiveStroke!=0f){
             drawCreativeSpectrum(cfg,delayedBars,peaks,opacity,w,h)
             return
         }
@@ -884,6 +891,7 @@ class VexoGlRenderer(
         colorReactive:Float,
         creativeReactive:Float,
         animationReactive:Float,
+        saturation: Float,
         opacity: Float,
         w: Int,
         h: Int,
@@ -894,7 +902,12 @@ class VexoGlRenderer(
         else null
         val texId = when (cfg.sourceType) {
             ImageSourceType.COMPOSITION -> compTextures[cfg.sourceCompositionIndex] ?: return
-            ImageSourceType.ALBUM_ART -> if (artworkTexId != 0) artworkTexId else ensureInternalTex("internalres:vignette80")
+            ImageSourceType.ALBUM_ART -> when {
+                artworkTexId != 0 && !cfg.generatedAlbumArtHintForceGen -> artworkTexId
+                cfg.generatedAlbumArtHintForceGen || cfg.generatedAlbumArtHintNoText ||
+                    cfg.generatedAlbumArtHintShiftHue || cfg.generatedAlbumArtColorArgb != -1 -> ensureGeneratedArtwork(scene.trackMeta, cfg)
+                else -> ensureInternalTex("internalres:vignette80")
+            }
             ImageSourceType.INTERNAL -> ensureInternalTex(cfg.internalRes)
             ImageSourceType.IMPORTED -> if(cfg.videoEnabled) videoFrames.texture(cfg,scene.trackMeta.positionMs) else animated?.id?:ensureUriTex(cfg.customUri)
             ImageSourceType.SOLID_COLOR -> ensureInternalTex("internalres:white")
@@ -934,7 +947,7 @@ class VexoGlRenderer(
             (tint and 0xFF) / 255f,
             ((tint ushr 24) and 0xFF) / 255f
         )
-        GLES20.glUniform1f(shader.uniform("uSaturation"), cfg.saturation)
+        GLES20.glUniform1f(shader.uniform("uSaturation"), saturation.takeIf { it.isFinite() }?.coerceIn(0f, 2f) ?: 1f)
         bindCreativeImage(shader,cfg.creative,scene,creativeReactive,w,h)
         val shapeCode = when (cfg.shape) {
             ImageShape.NONE -> 0
@@ -950,7 +963,9 @@ class VexoGlRenderer(
             ((keyColor ushr 8) and 0xFF) / 255f,
             (keyColor and 0xFF) / 255f
         )
-        GLES20.glUniform1f(shader.uniform("uOpacity"), opacity * cfg.opacityStrength.coerceIn(0f, 1f))
+        val opacityStrength = cfg.opacityStrength.takeIf { it.isFinite() }?.coerceIn(0f, 4f) ?: 1f
+        GLES20.glUniform1f(shader.uniform("uOpacity"), opacity * opacityStrength.coerceAtMost(1f))
+        GLES20.glUniform1f(shader.uniform("uKeyAlphaGain"), opacityStrength.coerceAtLeast(1f))
 
         val shapeSquare = cfg.shape != ImageShape.NONE
         val frameW = if (shapeSquare) minOf(w,h).toFloat() else w.toFloat()
@@ -995,7 +1010,7 @@ class VexoGlRenderer(
         GLES20.glUniform1i(shader.uniform("uImageFxEnabled"), 1)
         GLES20.glUniform2f(shader.uniform("uUvScale"), uvX, uvY)
         GLES20.glUniform2f(shader.uniform("uImageBlurStep"),0f,0f)
-        GLES20.glUniform1f(shader.uniform("uKeyStrength"), cfg.transparencyStrength.coerceIn(0f,1f))
+        GLES20.glUniform1f(shader.uniform("uKeyStrength"), cfg.transparencyStrength.takeIf { it.isFinite() }?.coerceIn(0f,4f) ?: 1f)
         val left = (w - drawW) * 0.5f
         val top = (h - drawH) * 0.5f
         bindImageMask(mainIsFbo)
@@ -1074,7 +1089,8 @@ class VexoGlRenderer(
         opacity: Float,
         w: Int,
         h: Int,
-        reactiveSpeed:Float
+        reactiveSpeed:Float,
+        compTextures: Map<Int, Int>
     ) {
         val sim = particleSims.getOrPut(layerId) { ParticleSimulator() }
         sim.step(
@@ -1135,6 +1151,7 @@ class VexoGlRenderer(
             }
         }
         if(vIdx==0)return
+        val compImage = !shapeMode && cfg.customImage.startsWith("composition:")
         val tex=if(shapeMode){
             textureCache[ParticleShapeAtlas.KEY]?:run{
                 val bitmap=ParticleShapeAtlas.create()
@@ -1142,9 +1159,13 @@ class VexoGlRenderer(
                 textureCache[ParticleShapeAtlas.KEY]=id
                 id
             }
-        }else if(cfg.customImage.startsWith("internalres:"))ensureInternalTex(cfg.customImage) else ensureUriTex(cfg.customImage)
+        } else if (compImage) {
+            val index = cfg.customImage.substringAfter(':').toIntOrNull() ?: return
+            compTextures[index] ?: return
+        } else if(cfg.customImage.startsWith("internalres:"))ensureInternalTex(cfg.customImage) else ensureUriTex(cfg.customImage)
         val shader=particleShader ?: return
         shader.use()
+        GLES20.glUniform1i(shader.uniform("uFlipSpriteV"), if (compImage) 1 else 0)
         GLES20.glUniformMatrix4fv(shader.uniform("uMvp"),1,false,mvpMatrix,0)
         GLES20.glUniform1f(shader.uniform("uOpacity"),opacity)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
@@ -1304,8 +1325,12 @@ class VexoGlRenderer(
             if(scale<=0f||(argb ushr 24)==0||intensity<=0f)return
             val (sx,sy)=com.vexo.studio.engine.scene.LegacyGlowMath.axes(scale,ratio)
             if(sx<=0f||sy<=0f)return
-            val dx=w*(1f-sx.coerceAtMost(4f))*.5f;val dy=h*(1f-sy.coerceAtMost(4f))*.5f
-            GLES20.glUniform4f(img.uniform("uTint"),((argb ushr 16) and 255)/255f,((argb ushr 8) and 255)/255f,(argb and 255)/255f,((argb ushr 24) and 255)/255f)
+            val dx=w*(1f-sx.coerceAtMost(10f))*.5f;val dy=h*(1f-sy.coerceAtMost(10f))*.5f
+            val tint = cfg.effectTintArgb ?: -1
+            fun channel(value: Int, shift: Int) = ((value ushr shift) and 255) / 255f
+            GLES20.glUniform4f(img.uniform("uTint"), channel(argb, 16) * channel(tint, 16),
+                channel(argb, 8) * channel(tint, 8), channel(argb, 0) * channel(tint, 0),
+                channel(argb, 24) * channel(tint, 24))
             drawTexturedQuad(img,dx,dy,w-dx,h-dy,flipV=true)
         }
         glow(cfg.layer1Scale,cfg.layer1AxisRatio,cfg.layer1ColorArgb)
@@ -1367,6 +1392,7 @@ class VexoGlRenderer(
         setRgb("uColor0", cfg.splitColor0Argb)
         setRgb("uColor1", cfg.splitColor1Argb)
         setRgb("uColor2", cfg.splitColor2Argb)
+        setRgb("uEffectTint", cfg.colorArgb)
         GLES20.glUniform1f(shader.uniform("uOpacity"), opacity)
         drawTexturedQuad(shader, 0f, 0f, w.toFloat(), h.toFloat(), flipV = true)
         if(cfg.showUnblurredContent) drawEffectSource(srcTex,opacity,w,h,cleanBlend)
@@ -1708,6 +1734,62 @@ class VexoGlRenderer(
         }
     }
 
+
+    private fun ensureGeneratedArtwork(meta: TrackMetadataSnapshot, cfg: LayerConfig.Image): Int {
+        val title = meta.title.trim().take(160)
+        val artist = meta.artist.trim().take(160)
+        val key = GeneratedArtworkKey(title, artist, cfg.generatedAlbumArtColorArgb, cfg.generatedAlbumArtHintShiftHue, cfg.generatedAlbumArtHintNoText)
+        generatedArtwork[key]?.let { return it }
+        val bmp = Bitmap.createBitmap(384, 384, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(key.tint, hsv)
+        if (key.tint == -1) {
+            hsv[0] = 220f; hsv[1] = .72f; hsv[2] = .85f
+        }
+        if (key.shiftHue) {
+            val offset = 45 + Math.floorMod((title + "\u001f" + artist).hashCode(), 270)
+            hsv[0] = (hsv[0] + offset) % 360f
+            hsv[1] = hsv[1].coerceAtLeast(.4f)
+        }
+        val accent = android.graphics.Color.HSVToColor(key.tint ushr 24, hsv)
+        val deep = MeasureEvaluator.blendArgb(accent, 0xFF111426.toInt(), .78f)
+        paint.shader = android.graphics.LinearGradient(0f, 0f, 384f, 384f, accent, deep, Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, 384f, 384f, paint)
+        paint.shader = null
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 2f
+        paint.color = 0x32FFFFFF
+        for (i in 0..6) canvas.drawCircle(280f, 112f, 30f + i * 17f, paint)
+        if (!key.noText) {
+            paint.style = Paint.Style.FILL
+            paint.color = -1
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            paint.textSize = 34f
+            canvas.drawText(android.text.TextUtils.ellipsize(title, android.text.TextPaint(paint), 320f,
+                android.text.TextUtils.TruncateAt.END).toString(), 32f, 294f, paint)
+            paint.typeface = Typeface.DEFAULT
+            paint.color = 0xCCFFFFFF.toInt()
+            paint.textSize = 19f
+            canvas.drawText(android.text.TextUtils.ellipsize(artist, android.text.TextPaint(paint), 320f,
+                android.text.TextUtils.TruncateAt.END).toString(), 32f, 330f, paint)
+        }
+        val texture = try { uploadBitmapToGl(bmp) } finally { bmp.recycle() }
+        if (texture == 0) return ensureInternalTex("internalres:vignette80")
+        generatedArtwork[key] = texture
+        if (generatedArtwork.size > 16) {
+            val entries = generatedArtwork.entries.iterator()
+            val old = entries.next().value
+            entries.remove()
+            staticBlurResults.entries.removeAll { it.value.first.source == old }
+            bitmapSizes.remove(old)
+            bitmapKeyColors.remove(old)
+            GLES20.glDeleteTextures(1, intArrayOf(old), 0)
+        }
+        return texture
+    }
+
     private fun ensureInternalTextures() {
         ensureInternalTex("internalres:white")
         ensureInternalTex("internalres:vignette80")
@@ -1733,11 +1815,14 @@ class VexoGlRenderer(
                 )
                 canvas.drawRect(0f, 0f, 256f, 256f, paint)
             }
-            com.vexo.studio.engine.scene.LegacySpriteProfile.supports(resKey) -> {
+            com.vexo.studio.engine.scene.LegacySpriteProfile.supports(resKey) || com.vexo.studio.engine.scene.LegacySpriteProfile.isFlare(resKey) -> {
                 val pixels=IntArray(256*256)
+                val flare = com.vexo.studio.engine.scene.LegacySpriteProfile.isFlare(resKey)
                 for(y in 0 until 256)for(x in 0 until 256){
                     val dx=(x-127.5f)/127.5f;val dy=(y-127.5f)/127.5f
-                    val a=(com.vexo.studio.engine.scene.LegacySpriteProfile.alpha(resKey,kotlin.math.hypot(dx,dy))*255f+.5f).toInt().coerceIn(0,255)
+                    val alpha = if (flare) com.vexo.studio.engine.scene.LegacySpriteProfile.flareAlpha(resKey, dx, dy)
+                        else com.vexo.studio.engine.scene.LegacySpriteProfile.alpha(resKey,kotlin.math.hypot(dx,dy))
+                    val a = (alpha * 255f + .5f).toInt().coerceIn(0, 255)
                     pixels[y*256+x]=(a shl 24) or 0x00FFFFFF
                 }
                 bmp.setPixels(pixels,0,256,0,0,256,256)
@@ -1896,6 +1981,7 @@ class VexoGlRenderer(
 
     private fun resetImageState(shader: GlShaderProgram) {
         shader.use()
+        GLES20.glUniform1f(shader.uniform("uKeyAlphaGain"), 1f)
         GLES20.glUniform1f(shader.uniform("uGlowGain"),1f)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glUniform1i(shader.uniform("uTex"),0)
@@ -1934,7 +2020,7 @@ class VexoGlRenderer(
         val fill=safe(cfg.fillOpacity,1f,0f,1f)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = cfg.colorArgb
-            textSize = cfg.fontSize.toFloat().coerceIn(10f, 120f)
+            textSize = cfg.fontSize.toFloat().coerceIn(8f, 120f)
             val weight=if(cfg.fontWeight in 100..900)cfg.fontWeight else if(cfg.bold)700 else 400
             typeface = if(cfg.fontAssetUri.isNullOrBlank())com.vexo.studio.engine.scene.StudioFonts.resolve(context,cfg.fontFamily,weight,cfg.italic) else if(android.os.Build.VERSION.SDK_INT>=28)Typeface.create(resolveTypeface(cfg.fontAssetUri),weight,cfg.italic) else Typeface.create(resolveTypeface(cfg.fontAssetUri), when {
                 cfg.italic && weight >= 700 -> Typeface.BOLD_ITALIC

@@ -10,7 +10,7 @@ The editor uses working controls and the render/playback/export engines from the
 | Presets & Projects | Defaults, Legacy, separate My Presets; compatible .vex and .vexo import/export |
 | Preview & export | Landscape auto-hide, fit/rotation, preview controls, and supported MP4 encoder options |
 
-The Sea Glass identity uses deep teal, mint, and coral. The original Auralis player, library, templates, and remembered photo remain available in **Studio menu → Classic Auralis player**. The two modes have separate queues; the studio pauses before opening Classic, and Classic pauses when using Back to return. Classic JSON settings are not converted into layer projects.
+The app now opens directly into Studio, with one launcher and one playback service. Compatible Studio projects, presets, and archive imports are unchanged. Saved preferences and JSON from the historical standalone player were not Studio projects and are not converted.
 
 The existing MIT notice applies to the original Auralis player source. This integration does not declare a new license over Vexo's source, fonts, or third-party dependencies.
 

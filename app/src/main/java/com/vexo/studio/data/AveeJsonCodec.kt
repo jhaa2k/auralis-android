@@ -403,7 +403,17 @@ object AveeJsonCodec {
                 keepAspectRatio = obj.propBool("keepAspectRatio", false),
                 keepAspectRatioAndCropToFit = obj.propBool("keepAspectRatioAndCropToFit", false),
                 flipU = obj.propBool("flipU", false), flipV = obj.propBool("flipV", false),
-                saturation = parseMvarfValue(obj.propString("saturation", "Constant 1 1"), 1f),
+                saturation = obj.propFloat("vexoSaturationBase", obj.propString("saturation", "Constant 1 1").let { raw ->
+                    if (parseMvarf2Measure(raw).measureWhat == MeasureWhat.NOTHING) parseMvarfValue(raw, 1f) else 1f
+                }),
+                saturationMeasure = (obj.rawProp("vexoSaturationMeasure")?.let(::parseMeasure) ?: obj.rawProp("saturation")?.let { raw ->
+                    if (raw is JsonObject && raw.rawProp("measureWhat") != null) parseMeasure(raw)
+                    else parseMvarf2Measure(obj.propString("saturation", "Constant 1 1")).copy(legacyParameterSemantics = true)
+                } ?: MeasureConfig()).takeIf { it.measureWhat != MeasureWhat.NOTHING },
+                generatedAlbumArtColorArgb = obj.propInt("generatedAlbumArtColor", -1),
+                generatedAlbumArtHintShiftHue = obj.propBool("generatedAlbumArtHintShiftHue", (obj.propInt("generatedAlbumArtHint", 0) and 1) != 0),
+                generatedAlbumArtHintNoText = obj.propBool("generatedAlbumArtHintNoText", (obj.propInt("generatedAlbumArtHint", 0) and 2) != 0),
+                generatedAlbumArtHintForceGen = obj.propBool("generatedAlbumArtHintForceGen", (obj.propInt("generatedAlbumArtHint", 0) and 4) != 0),
                 colorKeyEnabled = obj.propBool("colorKeyEnabled", false),
                 colorKeyArgb = obj.propInt("colorKey", -16711936),
                 autoDetectColorKey = obj.propBool("autoDetectColorKey", true),
@@ -512,6 +522,7 @@ object AveeJsonCodec {
                 startSize = obj.propFloat("startSize", 0f),
                 endSize = obj.propFloat("endSize", 4f),
                 endSizeRandom = obj.propFloat("endSizeRandom", 0f),
+                endSizeZFactor = obj.propFloat("endSizeZFactor", 0f),
                 fadeInSize = obj.propFloat("fadeInSize", 4f),
                 fadeInAndOutTime = obj.propFloat("fadeInAndOutTime", 0.1f),
                 particleScale = obj.propFloat("particleScale", 0.5f),
@@ -568,6 +579,9 @@ object AveeJsonCodec {
             layer2ColorArgb = obj.propInt("2layerColor", -1),
             layer3ColorArgb = obj.propInt("3layerColor", -1),
             colorArgb = obj.propInt("color", -16777216),
+            effectTintArgb = if (obj.rawProp("vexoTintEnabled") != null) {
+                obj.propInt("color", -1).takeIf { obj.propBool("vexoTintEnabled", false) }
+            } else obj.propInt("color", -16777216).takeUnless { it == -16777216 },
             blendModeContent = BlendMode.fromAvee(obj.propString("blendModeContent", "PreMulAlpha")),
             showUnblurredContent = obj.propBool("showUnblurredContent", false),
             showUnblurredContentUnder = obj.propBool("showUnblurredContentUnder", true),
@@ -596,6 +610,7 @@ object AveeJsonCodec {
                 splitAmountX = obj.propFloat("splitAmountX", if(constant)axis(1) else 0f),
                 splitAmountY = obj.propFloat("splitAmountY", if(constant)axis(2) else 0f),
                 splitMeasure = amountMeasure,
+                colorArgb = obj.propInt("color", -1),
                 splitColor0Argb = obj.propInt("splitColor0", -65536),
                 splitColor1Argb = obj.propInt("splitColor1", -16711936),
                 splitColor2Argb = obj.propInt("splitColor2", -16776961),
@@ -773,7 +788,17 @@ object AveeJsonCodec {
                 put("autoDetectColorKey",propObj(if(cfg.autoDetectColorKey)1 else 0))
                 put("opacityStrength", propObj(cfg.opacityStrength))
                 put("transparencyStrength", propObj(cfg.transparencyStrength))
-                put("saturation", propObj("Constant ${cfg.saturation} ${cfg.saturation}"))
+                put("saturation", propObj(encodeScalarMeasure(cfg.saturation, cfg.saturationMeasure ?: MeasureConfig())))
+                put("vexoSaturationBase", propObj(cfg.saturation))
+                put("vexoSaturationMeasure", encodeMeasure(cfg.saturationMeasure ?: MeasureConfig()))
+                put("generatedAlbumArtColor", propObj(cfg.generatedAlbumArtColorArgb))
+                val hue = if (cfg.generatedAlbumArtHintShiftHue) 1 else 0
+                val noText = if (cfg.generatedAlbumArtHintNoText) 2 else 0
+                val force = if (cfg.generatedAlbumArtHintForceGen) 4 else 0
+                put("generatedAlbumArtHint", propObj(hue or noText or force))
+                put("generatedAlbumArtHintShiftHue", propObj(if (hue != 0) 1 else 0))
+                put("generatedAlbumArtHintNoText", propObj(if (noText != 0) 1 else 0))
+                put("generatedAlbumArtHintForceGen", propObj(if (force != 0) 1 else 0))
             }
             is LayerConfig.Text -> {
                 put("text", propObj(cfg.text))
@@ -805,6 +830,7 @@ object AveeJsonCodec {
                 put("particleScale", propObj(cfg.particleScale))
                 put("startSize", propObj(cfg.startSize))
                 put("endSize", propObj(cfg.endSize))
+                put("endSizeZFactor", propObj(cfg.endSizeZFactor))
                 put("fadeInAndOutTime", propObj(cfg.fadeInAndOutTime))
                 put("endSizeRandom", propObj(cfg.endSizeRandom)); put("perspectiveDepth", propObj(cfg.perspectiveDepth)); put("perspectiveFov", propObj(cfg.perspectiveFov))
                 put("nearCameraFadeOutDistance", propObj(cfg.nearCameraFadeOutDistance)); put("sideSineWaveFreq", propObj(cfg.sideSineWaveFreq)); put("sideSineWaveMag", propObj(cfg.sideSineWaveMag))
@@ -825,7 +851,7 @@ object AveeJsonCodec {
                 put("blurMultiplier", propObj(cfg.blurMultiplier))
                 put("1layerScale", encodeGlowScale(cfg.layer1Scale,cfg.layer1AxisRatio)); put("2layerScale", encodeGlowScale(cfg.layer2Scale,cfg.layer2AxisRatio)); put("3layerScale", encodeGlowScale(cfg.layer3Scale,cfg.layer3AxisRatio))
                 put("1layerColor", propObj(cfg.layer1ColorArgb)); put("2layerColor", propObj(cfg.layer2ColorArgb)); put("3layerColor", propObj(cfg.layer3ColorArgb))
-                put("color", propObj(cfg.colorArgb)); put("blendModeContent", propObj(cfg.blendModeContent.aveeName)); put("MaskImage", propObj(cfg.maskImage)); put("measureBlur", encodeMeasure(cfg.measureBlur))
+                put("color", propObj(cfg.effectTintArgb ?: cfg.colorArgb)); put("vexoTintEnabled", propObj(if (cfg.effectTintArgb != null) 1 else 0)); put("blendModeContent", propObj(cfg.blendModeContent.aveeName)); put("MaskImage", propObj(cfg.maskImage)); put("measureBlur", encodeMeasure(cfg.measureBlur))
                 put("showUnblurredContent", propObj(if (cfg.showUnblurredContent) 1 else 0))
                 put("showUnblurredContentUnder", propObj(if (cfg.showUnblurredContentUnder) 1 else 0))
             }
@@ -834,6 +860,7 @@ object AveeJsonCodec {
                 put("splitAmountX", propObj(cfg.splitAmountX)); put("splitAmountY", propObj(cfg.splitAmountY))
                 put("splitMultiplier", propObj(encodeScalarMeasure(cfg.splitMultiplier,cfg.splitMultiplierMeasure)))
                 put("splitAmount",propObj(if(cfg.splitMeasure.measureWhat==MeasureWhat.NOTHING)"Constant ${cfg.splitAmountX/.015f} ${cfg.splitAmountY/.015f}" else "${cfg.splitMeasure.measureWhat.aveeName} ${cfg.splitMeasure.amountA} ${cfg.splitMeasure.amountB}"))
+                put("color", propObj(cfg.colorArgb))
                 put("splitColor0", propObj(cfg.splitColor0Argb))
                 put("splitColor1", propObj(cfg.splitColor1Argb))
                 put("splitColor2", propObj(cfg.splitColor2Argb))

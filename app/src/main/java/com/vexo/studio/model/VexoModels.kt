@@ -512,7 +512,12 @@ sealed interface LayerConfig {
         val videoTextureLimit: Int = 1280,
         val creative: CreativeImageConfig = CreativeImageConfig(),
         val animationSpeedMeasure:MeasureConfig=MeasureConfig(),
-        val imageAnimationSpeed:Float=1f
+        val imageAnimationSpeed:Float=1f,
+        val saturationMeasure: MeasureConfig? = null,
+        val generatedAlbumArtColorArgb: Int = 0xFFFFFFFF.toInt(),
+        val generatedAlbumArtHintShiftHue: Boolean = false,
+        val generatedAlbumArtHintNoText: Boolean = false,
+        val generatedAlbumArtHintForceGen: Boolean = false
     ) : LayerConfig
 
     @Serializable
@@ -598,6 +603,7 @@ sealed interface LayerConfig {
         val startSize: Float = 2f,
         val endSize: Float = 4f,
         val endSizeRandom: Float = 0f,
+        val endSizeZFactor: Float = 0f,
         val fadeInSize: Float = 3f,
         val fadeInAndOutTime: Float = 0.15f,
         val particleScale: Float = 0.65f,
@@ -692,7 +698,8 @@ sealed interface LayerConfig {
         val maskContrast: Float = 1f,
         val maskOriginalContent: Boolean = false,
         val maskScreenSpace: Boolean = false,
-        val blurEdgeMode:EffectEdgeMode=EffectEdgeMode.AUTO
+        val blurEdgeMode:EffectEdgeMode=EffectEdgeMode.AUTO,
+        val effectTintArgb: Int? = null
     ) : LayerConfig
 
     @Serializable
@@ -741,6 +748,7 @@ sealed interface LayerConfig {
             amountA = 0.5f,
             amountB = 0.5f
         ),
+        val colorArgb: Int = 0xFFFFFFFF.toInt(),
         val splitColor0Argb: Int = 0xFFFF0000.toInt(),
         val splitColor1Argb: Int = 0xFF00FF00.toInt(),
         val splitColor2Argb: Int = 0xFF0000FF.toInt(),

@@ -62,6 +62,16 @@ private fun AudioProviderConfig.finiteInputs(): AudioProviderConfig {
     )
 }
 
+// Extend the former +/- .5 offset with a progressive high-frequency focus.
+// Above .5, recover a small upper band instead of collapsing every slot onto one FFT bin.
+internal fun normalizedFrequencyEdge(t: Float, shift: Float): Float {
+    val legacy = (t + shift.coerceAtMost(.5f)).coerceIn(0f, 1f)
+    if (shift <= .5f) return legacy
+    val progress = ((shift - .5f) * 2f).coerceIn(0f, 1f)
+    val focused = .8f + .2f * t
+    return legacy + (focused - legacy) * progress
+}
+
 class AudioProviderEngine(initialConfig: AudioProviderConfig) {
     private var config: AudioProviderConfig = initialConfig.finiteInputs()
     private var fft = FftProcessor(sanitizeFftSize(initialConfig.fftSize), initialConfig.window)
@@ -70,6 +80,7 @@ class AudioProviderEngine(initialConfig: AudioProviderConfig) {
 
     private var mappedBars = FloatArray(initialConfig.sampleOutCount.coerceIn(1, 512))
     private var filteredBars = FloatArray(mappedBars.size)
+    private var spatialScratch = FloatArray(mappedBars.size)
     private var envelopeBars = FloatArray(mappedBars.size)
     private var peakHoldBars = FloatArray(mappedBars.size)
     private var peakHoldTimersMs = FloatArray(mappedBars.size)
@@ -279,7 +290,7 @@ class AudioProviderEngine(initialConfig: AudioProviderConfig) {
         val loHz = config.lowerHz.coerceIn(10f, nyquist * 0.9f)
         val hiHz = config.higherHz.coerceIn(loHz + 10f, nyquist)
         val linearFactor = config.hzLinearFactor.coerceIn(0f, 1f)
-        val shift = config.freqShift.coerceIn(-0.5f, 0.5f)
+        val shift = config.freqShift.coerceIn(-0.5f, 1f)
         val nOut = mappedBars.size
         val numBins = linearSpectrum.size
         val hzPerBin = nyquist / numBins
@@ -294,8 +305,8 @@ class AudioProviderEngine(initialConfig: AudioProviderConfig) {
         val uniqueCount = (activeCount / (repeat * mirrorDiv)).coerceAtLeast(1)
 
         for (i in 0 until uniqueCount) {
-            val t0 = ((i.toFloat() / uniqueCount) + shift).coerceIn(0f, 1f)
-            val t1 = (((i + 1).toFloat() / uniqueCount) + shift).coerceIn(t0, 1f)
+            val t0 = normalizedFrequencyEdge(i.toFloat() / uniqueCount, shift)
+            val t1 = normalizedFrequencyEdge((i + 1).toFloat() / uniqueCount, shift).coerceAtLeast(t0)
 
             val logHz0 = loHz * (hiHz / loHz).pow(t0)
             val logHz1 = loHz * (hiHz / loHz).pow(t1)
@@ -352,25 +363,35 @@ class AudioProviderEngine(initialConfig: AudioProviderConfig) {
 
     private fun applySpatialFilter() {
         val radius = config.filterRadius.coerceIn(0, 20)
-        val strength = config.filterStrength.coerceIn(0f, 1f)
+        val strength = config.filterStrength.coerceIn(0f, 2f)
         val n = filteredBars.size
         if (radius == 0 || strength <= 0.001f) {
             System.arraycopy(filteredBars, 0, mappedBars, 0, n)
             return
         }
         val gap=if(config.continuousSpectrum)config.startAndEndGap.coerceIn(0,n/3) else 0
+        spatialPass(filteredBars, mappedBars, radius, strength.coerceAtMost(1f), gap)
+        if (strength > 1f) {
+            if (spatialScratch.size != n) spatialScratch = FloatArray(n)
+            spatialPass(mappedBars, spatialScratch, radius, strength - 1f, gap)
+            System.arraycopy(spatialScratch, 0, mappedBars, 0, n)
+        }
+    }
+
+    private fun spatialPass(source: FloatArray, destination: FloatArray, radius: Int, strength: Float, gap: Int) {
+        val n = source.size
         for (i in 0 until n) {
-            if(i<gap||i>=n-gap){mappedBars[i]=0f;continue}
+            if (i < gap || i >= n-gap) { destination[i] = 0f; continue }
             var sum = 0f
             var wSum = 0f
             for (k in -radius..radius) {
                 val idx = (i + k).coerceIn(gap, n - 1-gap)
                 val w = (radius + 1 - abs(k)).toFloat()
-                sum += filteredBars[idx] * w
+                sum += source[idx] * w
                 wSum += w
             }
             val blurred = sum / wSum
-            mappedBars[i] = filteredBars[i] * (1f - strength) + blurred * strength
+            destination[i] = source[i] * (1f - strength) + blurred * strength
         }
     }
 
@@ -516,6 +537,7 @@ class AudioProviderEngine(initialConfig: AudioProviderConfig) {
 
     companion object {
         fun sanitizeFftSize(size: Int): Int = when {
+            size <= 128 -> 128
             size <= 256 -> 256
             size <= 512 -> 512
             size <= 1024 -> 1024

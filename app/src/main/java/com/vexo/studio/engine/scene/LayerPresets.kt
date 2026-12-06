@@ -29,7 +29,7 @@ object LayerPresets {
         val c=old.copy(id=UUID.randomUUID().toString(),name=preset.name,locked=false,measurePos=measure(old.measurePos),measureScale=measure(old.measureScale),measureRot=measure(old.measureRot),measureOpacity=measure(old.measureOpacity))
         val cfg=when(val x=preset.layer.config){
             is LayerConfig.Bars->x.copy(audioProviderIndex=id(x.audioProviderIndex),colorBlendMeasure=measure(x.colorBlendMeasure))
-            is LayerConfig.Image->x.copy(measureColorBlend=measure(x.measureColorBlend),creative=x.creative.copy(audio=measure(x.creative.audio)),animationSpeedMeasure=measure(x.animationSpeedMeasure))
+            is LayerConfig.Image->x.copy(measureColorBlend=measure(x.measureColorBlend),creative=x.creative.copy(audio=measure(x.creative.audio)),animationSpeedMeasure=measure(x.animationSpeedMeasure),saturationMeasure=x.saturationMeasure?.let(::measure))
             is LayerConfig.Text->x.copy(animationAudio=measure(x.animationAudio))
             is LayerConfig.Shape->x.copy(pulse=measure(x.pulse),strokePulse=measure(x.strokePulse))
             is LayerConfig.Particles->x.copy(measureOverallSpeed=measure(x.measureOverallSpeed),burstProvider=id(x.burstProvider))

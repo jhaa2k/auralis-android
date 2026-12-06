@@ -1,9 +1,9 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
     <group android:name="signal" android:pivotX="54" android:pivotY="54">
-        <path android:fillColor="#FFF4DE" android:pathData="M32,75L47,35H56L70,75H61L57,63H45L41,75ZM48,55H54L51,46Z" />
-        <path android:strokeColor="#ACABFF" android:strokeWidth="2" android:strokeLineCap="square"
+        <path android:fillColor="#E9FAF4" android:pathData="M32,75L47,35H56L70,75H61L57,63H45L41,75ZM48,55H54L51,46Z" />
+        <path android:strokeColor="#77E2C6" android:strokeWidth="2" android:strokeLineCap="square"
             android:pathData="M62,37H73V63" />
-        <path android:name="lift" android:fillColor="#FFC787" android:pathData="M64,71H74V76H64Z" />
+        <path android:name="lift" android:fillColor="#B3FFDF" android:pathData="M64,71H74V76H64Z" />
     </group>
 </vector>

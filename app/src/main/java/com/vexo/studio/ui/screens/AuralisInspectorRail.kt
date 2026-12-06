@@ -4,6 +4,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,8 +47,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -110,7 +114,7 @@ internal fun AuralisInspectorToolbar(mode: String, select: (String) -> Unit, que
 internal fun AuralisInspectorContext(kind: String, title: String) {
     val p = LocalVexoPalette.current
     Column(Modifier.fillMaxWidth().padding(top = 3.dp, bottom = 2.dp)) {
-        Text(kind, style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace, color = p.accent)
+        Text(kind, style = MaterialTheme.typography.labelMedium, color = p.accent)
         Text(title, style = MaterialTheme.typography.titleLarge, color = p.textPrimary,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -119,12 +123,7 @@ internal fun AuralisInspectorContext(kind: String, title: String) {
 @Composable
 internal fun AuralisInspectorChapters(sections: List<InspectorSection>, query: String, scroll: ScrollState, target: Any?) {
     val p = LocalVexoPalette.current
-    val routes = sections.sortedWith(compareBy { when (it.title.lowercase()) {
-        "general & transform", "general & spectrum" -> 0
-        "surface projection / 3d perspective" -> 1
-        "keyframe animation" -> 2
-        else -> 3
-    } })
+    val routes = sections.sortedBy { AuralisInspectorCatalog.priority(it.title) }
     var detail by rememberSaveable(target, query) { mutableStateOf<String?>(null) }
     var indexPosition by rememberSaveable(target, query) { mutableStateOf(0) }
     val opened = routes.firstOrNull { it.title == detail }
@@ -137,46 +136,58 @@ internal fun AuralisInspectorChapters(sections: List<InspectorSection>, query: S
             Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(18.dp), tint = p.accent)
             Text("All chapters", style = MaterialTheme.typography.labelMedium, color = p.accent, modifier = Modifier.padding(start = 8.dp))
         }
-        Text(auralisChapterTitle(opened.title), style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
+        val chapter = AuralisInspectorCatalog.chapter(opened.title)
+        Text(chapter.title, style = MaterialTheme.typography.titleLarge, color = p.textPrimary)
+        if (chapter.summary.isNotEmpty()) Text(chapter.summary, style = MaterialTheme.typography.bodySmall, color = p.textSecondary)
         HorizontalDivider(color = p.border)
         key(target, opened.title) { Column(Modifier.fillMaxWidth().testTag("auralis_inspector_detail"), verticalArrangement = Arrangement.spacedBy(5.dp)) { opened.content() } }
         return
     }
 
-    Text(if (query.isBlank()) "Chapters" else "Matching chapters", color = p.textSecondary,
-        style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace)
-    Column(Modifier.fillMaxWidth().testTag("auralis_inspector_chapters")) {
-        val results = routes.withIndex().filter { query.isBlank() || InspectorSearch.matches(it.value.title, query) ||
-            InspectorSearch.matches(auralisChapterTitle(it.value.title), query) }
-        if (results.isEmpty()) Text("No chapter matches. Try a different control name.", color = p.textSecondary,
-            style = MaterialTheme.typography.bodySmall)
-        results.forEach { (index, chapter) ->
-            key(chapter.title) {
-                HorizontalDivider(color = p.border.copy(alpha = .63f))
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) {
-                    indexPosition = scroll.value
-                    detail = chapter.title
-                }.padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text((index + 1).toString().padStart(2, '0'), modifier = Modifier.width(37.dp),
-                        style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace, color = p.accent)
-                    Text(auralisChapterTitle(chapter.title), modifier = Modifier.weight(1f).padding(end = 10.dp),
-                        style = MaterialTheme.typography.titleSmall, color = p.textPrimary)
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(15.dp), tint = p.textSecondary)
+    val results = routes.withIndex().filter { AuralisInspectorCatalog.matches(it.value.title, query) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(if (query.isBlank()) "Controls" else "Search results", color = p.textPrimary,
+            style = MaterialTheme.typography.titleSmall)
+        Text("${results.size.toString().padStart(2, '0')} SECTIONS", color = p.textSecondary,
+            style = MaterialTheme.typography.labelSmall)
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth().testTag("auralis_inspector_chapters")) {
+        val availableWidth = maxWidth
+        val columns = if (availableWidth.value / LocalDensity.current.fontScale >= 340f) 2 else 1
+        if (results.isEmpty()) {
+            Text("No section matches. Try a control name like Gravity, Mask, or Opacity.", color = p.textSecondary,
+                style = MaterialTheme.typography.bodySmall)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            results.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { (index, section) ->
+                        key(section.title) {
+                            val chapter = AuralisInspectorCatalog.chapter(section.title)
+                            val shape = RoundedCornerShape(6.dp)
+                            Column(Modifier.weight(1f).heightIn(min = 78.dp).clip(shape)
+                                .background(p.panelElevated).border(1.dp, p.border.copy(alpha = .72f), shape)
+                                .clickable(role = Role.Button) { indexPosition = scroll.value; detail = section.title }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text((index + 1).toString().padStart(2, '0'), color = p.accent,
+                                        style = MaterialTheme.typography.labelSmall)
+                                    Box(Modifier.weight(1f))
+                                    Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(14.dp), tint = p.textSecondary)
+                                }
+                                Text(chapter.title, style = MaterialTheme.typography.titleSmall, color = p.textPrimary)
+                                if (chapter.summary.isNotEmpty() && (columns == 1 || availableWidth >= 400.dp)) {
+                                    Text(chapter.summary, style = MaterialTheme.typography.bodySmall, color = p.textSecondary,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                    repeat(columns - row.size) { Box(Modifier.weight(1f)) }
                 }
             }
         }
     }
-}
-
-private fun auralisChapterTitle(name: String): String = when (name.lowercase()) {
-    "general & transform" -> "Placement and blend"
-    "surface projection / 3d perspective" -> "Surface and perspective"
-    "keyframe animation" -> "Keyframes"
-    "general & spectrum" -> "Sampling and spectrum"
-    "hz range & filtering" -> "Frequency and filters"
-    "response & beat envelope" -> "Response and beat"
-    else -> if (name.any(Char::isLowerCase)) name else name.lowercase().replaceFirstChar(Char::titlecase)
 }
 
 @UnstableApi
@@ -194,7 +205,7 @@ internal fun AuralisSignalReadout(vm: StudioViewModel, provider: AudioProviderCo
                 !provider.enabled -> "Analysis off"
                 frame == null -> "Waiting for audio"
                 else -> "FFT ${provider.fftSize}"
-            }, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = palette.textSecondary)
+            }, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
         }
         Canvas(Modifier.fillMaxWidth().height(40.dp).background(palette.panelElevated)) {
             val bottom = (size.height - 3.dp.toPx()).coerceAtLeast(0f)
@@ -230,7 +241,7 @@ internal fun AuralisSignalReadout(vm: StudioViewModel, provider: AudioProviderCo
             }
         }
         Text("${provider.lowerHz.toInt()}–${provider.higherHz.toInt()} Hz · ${provider.sampleOutCount} samples",
-            color = palette.textSecondary, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+            color = palette.textSecondary, style = MaterialTheme.typography.labelSmall)
         TextButton(onClick = { profiles = !profiles }) { Text(if (profiles) "Hide response profiles" else "Response profiles") }
         if (profiles) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {

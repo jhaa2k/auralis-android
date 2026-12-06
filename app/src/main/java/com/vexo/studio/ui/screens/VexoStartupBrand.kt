@@ -46,7 +46,7 @@ private val startupTypeface = FontFamily(
 @Composable
 internal fun VexoStartupBrand() {
     val ink = colorResource(R.color.vexo_launch_ink)
-    val detail = Color(0xFFC4BDFF)
+    val detail = Color(0xFF77E2C6)
     var entered by remember { mutableStateOf(false) }
     val entrance by animateFloatAsState(if (entered) 1f else 0f, tween(320), label = "startup identity")
     LaunchedEffect(Unit) { entered = true }
@@ -55,7 +55,7 @@ internal fun VexoStartupBrand() {
         val short = maxHeight < 360.dp
         Box(
             Modifier.size(if (short) 235.dp else 310.dp)
-                .background(Brush.radialGradient(listOf(Color(0xFF332C67), ink)))
+                .background(Brush.radialGradient(listOf(Color(0xFF174C40), ink)))
         )
         Image(
             painterResource(R.drawable.ic_vexo_launcher),
@@ -88,7 +88,7 @@ internal fun VexoStartupBrand() {
                 )
                 Text(
                     text = "AUDIO VISUALIZATION STUDIO",
-                    color = Color(0xFFDFD3F8),
+                    color = Color(0xFFC1E8DB),
                     fontFamily = startupTypeface,
                     fontWeight = FontWeight.Medium,
                     fontSize = 10.sp,

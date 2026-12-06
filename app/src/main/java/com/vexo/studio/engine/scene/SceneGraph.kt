@@ -21,6 +21,7 @@ object SceneGraph {
         fun mask(value:String){if(value.startsWith("composition:"))value.substringAfter(':').toIntOrNull()?.let{result.add(it)}}
         when(cfg){
             is LayerConfig.Image->{if(cfg.sourceType==com.vexo.studio.model.ImageSourceType.COMPOSITION)result.add(cfg.sourceCompositionIndex);mask(cfg.maskImage)}
+            is LayerConfig.Particles -> if (cfg.particleShape == com.vexo.studio.model.ParticleShape.TEXTURE) mask(cfg.customImage)
             is LayerConfig.BlurEffect->{result.add(cfg.sourceCompositionIndex);mask(cfg.maskImage)}
             is LayerConfig.MotionBlurEffect->result.add(cfg.targetCompositionIndex)
             is LayerConfig.MirrorEffect->result.add(cfg.targetCompositionIndex)

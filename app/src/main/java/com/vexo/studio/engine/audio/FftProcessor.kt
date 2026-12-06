@@ -16,8 +16,8 @@ class FftProcessor(
     val windowType: WindowType = WindowType.HANN
 ) {
     init {
-        require(size in listOf(256, 512, 1024, 2048, 4096, 8192)) {
-            "FFT size must be a power of two between 256 and 8192 (got $size)"
+        require(size in listOf(128, 256, 512, 1024, 2048, 4096, 8192)) {
+            "FFT size must be a power of two between 128 and 8192 (got $size)"
         }
     }
 

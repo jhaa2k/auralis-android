@@ -571,6 +571,25 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.value=_uiState.value.copy(selectedLayerId=glow.common.id,studioTab=StudioTab.PROPERTIES,statusBanner="Glow added. Original layer is editable in its source composition.")
     }
 
+    /** Add from the Studio tool catalog with a real source for each post effect. */
+    fun addCatalogLayer(type: LayerType): Boolean {
+        val layer = createDefaultLayer(type)
+        val routing = com.vexo.studio.engine.scene.AuralisEffectSource
+        if (!routing.supports(layer.config)) {
+            addLayer(type)
+            return true
+        }
+        val state = _uiState.value
+        val next = routing.add(state.project, state.selectedCompositionIndex, state.selectedLayerId, layer)
+        if (next == null) {
+            _uiState.value = state.copy(statusBanner = "Add a source layer or a separate composition first")
+            return false
+        }
+        commitProjectChange(next)
+        _uiState.value = _uiState.value.copy(selectedLayerId = layer.common.id, studioTab = StudioTab.PROPERTIES)
+        return true
+    }
+
     fun addLayer(type: LayerType) {
         val p = _uiState.value.project
         val compIdx = _uiState.value.selectedCompositionIndex
