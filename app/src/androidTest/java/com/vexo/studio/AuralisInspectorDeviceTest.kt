@@ -61,7 +61,9 @@ class AuralisInspectorDeviceTest {
             scenario.onActivity {
                 original = requireNotNull(ViewModelProvider(it)[StudioViewModel::class.java].currentSelectedLayer()).common.opacity
             }
-            compose.onNode(hasContentDescription("Decrease Opacity")).performScrollTo().performClick()
+            val opacityDecrease = hasContentDescription("Decrease Opacity", ignoreCase = true)
+            await(opacityDecrease)
+            compose.onNode(opacityDecrease).performScrollTo().performClick()
             scenario.onActivity {
                 val layer = requireNotNull(ViewModelProvider(it)[StudioViewModel::class.java].currentSelectedLayer())
                 assertEquals(original - .01f, layer.common.opacity, .0001f)

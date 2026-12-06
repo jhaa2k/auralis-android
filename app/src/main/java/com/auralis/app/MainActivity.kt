@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -147,6 +148,7 @@ private fun AuralisApp(windowInsets: WindowInsetsControllerCompat) {
     var captureGranted by remember { mutableStateOf(isGranted(Manifest.permission.RECORD_AUDIO)) }
     var libraryLoading by remember { mutableStateOf(granted) }
     var fullscreen by rememberSaveable { mutableStateOf(false) }
+    val classicScreenState = rememberSaveableStateHolder()
     var bgImage by remember { mutableStateOf<ImageBitmap?>(null) }
     val scope = rememberCoroutineScope()
     val backgroundWrites = remember { Mutex() }
@@ -296,56 +298,59 @@ private fun AuralisApp(windowInsets: WindowInsetsControllerCompat) {
     } else {
         val c = controller
         val metadata = c?.currentMediaItem?.mediaMetadata
-        AuralisStudio(
-            active = template, templates = templates, engine = engine,
-            background = bgImage, artwork = artwork, hasCapture = captureGranted,
-            transport = StudioTransport(
-                title = metadata?.title?.toString() ?: "Nothing playing",
-                artist = metadata?.artist?.toString() ?: "Your songs stay on this device",
-                playing = isPlaying, hasTrack = c?.currentMediaItem != null,
-                shuffle = shuffleOn, repeat = repeatAll,
-                position = if (seeking) seekValue.toLong() else positionMs, duration = durationMs,
-                canPrevious = c?.hasPreviousMediaItem() == true, canNext = c?.hasNextMediaItem() == true,
-                onSeekChange = { seeking = true; seekValue = it },
-                onSeekFinish = {
-                    if (seeking) {
-                        c?.seekTo(seekValue.toLong())
-                        positionMs = seekValue.toLong()
-                        seeking = false
+        // Fullscreen replaces the composition; preserve the listening tab and its scroll state.
+        classicScreenState.SaveableStateProvider("classic-listening-room") {
+            AuralisStudio(
+                active = template, templates = templates, engine = engine,
+                background = bgImage, artwork = artwork, hasCapture = captureGranted,
+                transport = StudioTransport(
+                    title = metadata?.title?.toString() ?: "Nothing playing",
+                    artist = metadata?.artist?.toString() ?: "Your songs stay on this device",
+                    playing = isPlaying, hasTrack = c?.currentMediaItem != null,
+                    shuffle = shuffleOn, repeat = repeatAll,
+                    position = if (seeking) seekValue.toLong() else positionMs, duration = durationMs,
+                    canPrevious = c?.hasPreviousMediaItem() == true, canNext = c?.hasNextMediaItem() == true,
+                    onSeekChange = { seeking = true; seekValue = it },
+                    onSeekFinish = {
+                        if (seeking) {
+                            c?.seekTo(seekValue.toLong())
+                            positionMs = seekValue.toLong()
+                            seeking = false
+                        }
+                    },
+                    onPlay = { c?.let { if (it.isPlaying) it.pause() else it.play() } },
+                    onPrevious = { c?.seekToPreviousMediaItem() },
+                    onNext = { c?.seekToNextMediaItem() },
+                    onShuffle = { c?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } },
+                    onRepeat = { c?.let { it.repeatMode = if (repeatAll) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ALL } },
+                ),
+                libraryAccess = granted, libraryLoading = libraryLoading, tracks = filtered,
+                totalTracks = tracks.size, currentId = currentId, query = query, onQuery = { query = it },
+                queue = queue, onQueueItem = { index -> c?.seekToDefaultPosition(index); c?.play() },
+                connected = c != null, connectionError = connectionError, onRetryConnection = { connectionAttempt++ },
+                onBackToStudio = exitClassic,
+                onTemplate = { template = it; prefs.edit().putString("template", it.name).apply() },
+                onBackground = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                onClear = {
+                    val generation = ++bgAction
+                    bgImage = null
+                    scope.launch {
+                        backgroundWrites.withLock {
+                            if (generation == bgAction) withContext(Dispatchers.IO) { backgroundFile(context).delete() }
+                        }
                     }
                 },
-                onPlay = { c?.let { if (it.isPlaying) it.pause() else it.play() } },
-                onPrevious = { c?.seekToPreviousMediaItem() },
-                onNext = { c?.seekToNextMediaItem() },
-                onShuffle = { c?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } },
-                onRepeat = { c?.let { it.repeatMode = if (repeatAll) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ALL } },
-            ),
-            libraryAccess = granted, libraryLoading = libraryLoading, tracks = filtered,
-            totalTracks = tracks.size, currentId = currentId, query = query, onQuery = { query = it },
-            queue = queue, onQueueItem = { index -> c?.seekToDefaultPosition(index); c?.play() },
-            connected = c != null, connectionError = connectionError, onRetryConnection = { connectionAttempt++ },
-            onBackToStudio = exitClassic,
-            onTemplate = { template = it; prefs.edit().putString("template", it.name).apply() },
-            onBackground = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-            onClear = {
-                val generation = ++bgAction
-                bgImage = null
-                scope.launch {
-                    backgroundWrites.withLock {
-                        if (generation == bgAction) withContext(Dispatchers.IO) { backgroundFile(context).delete() }
+                onLibraryAccess = { libraryPermission.launch(readPermission) },
+                onCaptureAccess = { visualizerPermission.launch(Manifest.permission.RECORD_AUDIO) },
+                onFullscreen = { fullscreen = true },
+                onTrack = { track ->
+                    c?.let {
+                        it.setMediaItems(filtered.map(Track::toMediaItem), filtered.indexOf(track), 0L)
+                        it.prepare()
+                        it.play()
                     }
                 }
-            },
-            onLibraryAccess = { libraryPermission.launch(readPermission) },
-            onCaptureAccess = { visualizerPermission.launch(Manifest.permission.RECORD_AUDIO) },
-            onFullscreen = { fullscreen = true },
-            onTrack = { track ->
-                c?.let {
-                    it.setMediaItems(filtered.map(Track::toMediaItem), filtered.indexOf(track), 0L)
-                    it.prepare()
-                    it.play()
-                }
-            }
-        )
+            )
+        }
     }
 }
