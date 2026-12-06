@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -53,19 +54,22 @@ import com.vexo.studio.ui.screens.VexoStartupBrand
 import com.vexo.studio.ui.theme.LocalVexoPalette
 import com.vexo.studio.ui.theme.AuralisStudioTheme
 import com.vexo.studio.ui.theme.usesPaper
-import androidx.compose.runtime.SideEffect
 import androidx.core.view.WindowCompat
 
 @UnstableApi
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        @Suppress("DEPRECATION")
-        window.statusBarColor = android.graphics.Color.TRANSPARENT
-        @Suppress("DEPRECATION")
-        window.navigationBarColor = android.graphics.Color.TRANSPARENT
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
+        // Let older releases fit the editor to the window; forced edge-to-edge changes their
+        // layout whenever the system recalculates the status/navigation insets.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            @Suppress("DEPRECATION")
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            window.isNavigationBarContrastEnforced = false
+        }
         // The launch drawable must not remain behind SurfaceView holes in task snapshots.
         window.setBackgroundDrawableResource(android.R.color.black)
         window.decorView.setBackgroundColor(android.graphics.Color.BLACK)
@@ -198,12 +202,23 @@ private fun AuralisRootApp(vm: StudioViewModel, settings:com.vexo.studio.model.A
 
     val window = (context as? android.app.Activity)?.window
     val fullscreen = uiState.isFullscreenPreview
-    SideEffect {
+    val lightBars = !fullscreen && settings.usesPaper()
+    val systemBarColor = (if (fullscreen) Color.Black else palette.bg).toArgb()
+    // Player frames and seek progress can update the composition multiple times a second.
+    // Only touch the window when its appearance actually changes.
+    DisposableEffect(window, lightBars, systemBarColor) {
         window?.let {
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.R) {
+                @Suppress("DEPRECATION")
+                it.statusBarColor = systemBarColor
+                @Suppress("DEPRECATION")
+                it.navigationBarColor = systemBarColor
+            }
             val bars = WindowCompat.getInsetsController(it, it.decorView)
-            bars.isAppearanceLightStatusBars = !fullscreen && settings.usesPaper()
-            bars.isAppearanceLightNavigationBars = !fullscreen && settings.usesPaper()
+            bars.isAppearanceLightStatusBars = lightBars
+            bars.isAppearanceLightNavigationBars = lightBars
         }
+        onDispose { }
     }
     Box(Modifier.fillMaxSize().background(if (fullscreen) Color.Black else palette.bg)) {
         AuralisCanvasDesk(
