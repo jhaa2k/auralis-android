@@ -1,5 +1,6 @@
 package com.vexo.studio.ui.screens
 
+import com.vexo.studio.ui.components.AuralisAlertDialog as AlertDialog
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll

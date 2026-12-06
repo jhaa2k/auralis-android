@@ -1,5 +1,8 @@
 package com.vexo.studio.ui.screens
 
+import com.vexo.studio.ui.components.AuralisAlertDialog as AlertDialog
+import com.vexo.studio.ui.components.AuralisFloatingOverlay
+import com.vexo.studio.ui.components.AuralisSeekBar
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -146,7 +149,7 @@ internal fun AuralisCanvasDesk(
                         workbench(Modifier.weight(1f).fillMaxHeight())
                     }
                 } else {
-                    stage(Modifier.weight(if (active == DeskTool.ADJUST) .84f else 1.03f))
+                    stage(Modifier.weight(1.03f))
                     Spacer(Modifier.height(10.dp))
                     workbench(Modifier.weight(1f).padding(bottom = 6.dp))
                 }
@@ -214,15 +217,17 @@ private fun DeskSheet(title: String, onDismiss: () -> Unit, content: @Composable
     val p = LocalVexoPalette.current
     val dismiss by rememberUpdatedState(onDismiss)
     BackHandler(onBack = onDismiss)
-    Box(Modifier.fillMaxSize()) {
-        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = .62f))
-            .pointerInput(Unit) { detectTapGestures { dismiss() } })
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compactInspector = (title == "All controls" || title == "Audio routing") && maxHeight > maxWidth
+        val panelHeight = maxHeight * if (compactInspector) .58f else .94f
+        // Empty space intercepts taps without painting over the GL surface.
+        Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { dismiss() } })
         Surface(Modifier.align(Alignment.BottomCenter).widthIn(max = 620.dp).fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 6.dp)
-            .semantics { paneTitle = title }
+            .padding(horizontal = 10.dp, vertical = 8.dp).heightIn(max = panelHeight)
+            .testTag("auralis_floating_panel").semantics { paneTitle = title }
             .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
             shape = RoundedCornerShape(20.dp), color = p.panel,
-            border = BorderStroke(1.dp, p.border.copy(alpha = .65f)), content = content)
+            shadowElevation = 6.dp, border = BorderStroke(1.dp, p.border), content = content)
     }
 }
 
@@ -268,8 +273,6 @@ private fun DeskStage(
     pickAudio: () -> Unit, canvasOptions: () -> Unit, modifier: Modifier,
 ) {
     val p = LocalVexoPalette.current
-    val duration = playback.durationMs.coerceAtLeast(1L)
-    var scrub by remember(playback.currentIndex) { mutableStateOf<Float?>(null) }
     val frame = RoundedCornerShape(17.dp)
     Column(modifier.clip(frame).background(p.panel).border(1.dp, p.border, frame).padding(horizontal = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -298,9 +301,9 @@ private fun DeskStage(
             Column(Modifier.weight(1f).padding(horizontal = 9.dp)) {
                 Text(if (playback.queue.isEmpty()) "Add a track to begin" else playback.trackMeta.title, style = MaterialTheme.typography.titleSmall,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Slider(value = (scrub ?: playback.positionMs.toFloat()).coerceIn(0f, duration.toFloat()),
-                    onValueChange = { scrub = it }, onValueChangeFinished = { scrub?.let { vm.playbackController.seekTo(it.toLong()) }; scrub = null },
-                    valueRange = 0f..duration.toFloat(), enabled = playback.durationMs > 0, modifier = Modifier.fillMaxWidth().height(24.dp))
+                AuralisSeekBar(positionMs = playback.positionMs, durationMs = playback.durationMs,
+                    onSeek = vm.playbackController::seekTo, modifier = Modifier.fillMaxWidth(),
+                    mediaKey = playback.currentIndex)
             }
             Text(deskTime(playback.positionMs), color = p.textSecondary, style = MaterialTheme.typography.labelMedium)
         }
@@ -591,21 +594,23 @@ private fun DeskLooks(vm: StudioViewModel, importLook: () -> Unit, exportLook: (
     val saved by vm.savedPresets.collectAsState()
     val archive = remember(vm) { (ModernDefaultPresets.designs + vm.availableTemplates()).distinctBy { it.id } }
     preview?.let { look ->
-        BackHandler { preview = null }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("auralis_looks"),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            DeskKicker("PROOF / PRESET")
-            Text(look.name, style = MaterialTheme.typography.headlineSmall)
-            AuralisLookbook.editions.firstOrNull { it.name == look.name }?.let {
-                EditionPrint(it, Modifier.fillMaxWidth().height(64.dp))
-            }
-            Text("Your track and canvas shape stay the same.", color = p.textSecondary, style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { vm.applyPreset(look); preview = null }) { Text("Apply look") }
-                TextButton(onClick = { preview = null }) { Text("Cancel") }
+        AuralisFloatingOverlay(onDismissRequest = { preview = null },
+            modifier = Modifier.testTag("auralis_preset_overlay")) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DeskKicker("PRESET PREVIEW")
+                Text(look.name, style = MaterialTheme.typography.headlineSmall)
+                AuralisLookbook.editions.firstOrNull { it.name == look.name }?.let {
+                    EditionPrint(it, Modifier.fillMaxWidth().height(95.dp).clip(RoundedCornerShape(10.dp)))
+                }
+                Text("Your track and canvas shape stay the same.", color = p.textSecondary,
+                    style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { preview = null }) { Text("Cancel") }
+                    Button(onClick = { preview = null; vm.applyPreset(look) }) { Text("Apply look") }
+                }
             }
         }
-        return
     }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(137.dp),

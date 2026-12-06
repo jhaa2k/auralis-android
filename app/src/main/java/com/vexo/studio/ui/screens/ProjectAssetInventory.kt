@@ -1,5 +1,6 @@
 package com.vexo.studio.ui.screens
 
+import com.vexo.studio.ui.components.AuralisAlertDialog as AlertDialog
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.foundation.background

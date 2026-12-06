@@ -24,7 +24,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.AlertDialog
+import com.vexo.studio.ui.components.AuralisAlertDialog as AlertDialog
+import com.vexo.studio.ui.components.AuralisFloatingOverlay
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -45,7 +46,6 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.util.UnstableApi
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.DisposableEffect
 import com.vexo.studio.ui.StudioViewModel
 import com.vexo.studio.ui.screens.AuralisCanvasDesk
@@ -285,8 +285,7 @@ private fun AuralisRootApp(vm: StudioViewModel, settings:com.vexo.studio.model.A
 @Composable
 private fun UnsavedSwitchDialog(message:String,action:String,onSave:()->Unit,onDiscard:()->Unit,onCancel:()->Unit){
     val p=LocalVexoPalette.current
-    androidx.compose.ui.window.Dialog(onDismissRequest=onCancel){
-        Surface(shape=p.dialogShape,color=p.panelElevated,modifier=Modifier.fillMaxWidth()){
+    AuralisFloatingOverlay(onDismissRequest = onCancel) {
             Column(Modifier.fillMaxWidth().heightIn(max=460.dp).verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
                 Text("Unsaved edits",style=MaterialTheme.typography.titleLarge,color=p.textPrimary)
                 Text(message,style=MaterialTheme.typography.bodyMedium,color=p.textSecondary)
@@ -294,6 +293,5 @@ private fun UnsavedSwitchDialog(message:String,action:String,onSave:()->Unit,onD
                 androidx.compose.material3.OutlinedButton(onClick=onDiscard,modifier=Modifier.fillMaxWidth(),shape=p.buttonShape){Text("Discard & "+action,color=p.danger)}
                 TextButton(onClick=onCancel,modifier=Modifier.fillMaxWidth()){Text("Cancel")}
             }
-        }
     }
 }

@@ -10,7 +10,6 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.WindowInsets
@@ -26,7 +25,6 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material3.Slider
 import androidx.compose.material.icons.outlined.CropFree
 import androidx.compose.material.icons.outlined.FullscreenExit
 import androidx.compose.material.icons.outlined.GridOn
@@ -68,6 +66,7 @@ import com.vexo.studio.model.PauseBehavior
 import com.vexo.studio.playback.PlaybackUiState
 import com.vexo.studio.ui.StudioUiState
 import com.vexo.studio.ui.StudioViewModel
+import com.vexo.studio.ui.components.AuralisSeekBar
 import com.vexo.studio.ui.components.FullscreenOverlayHolds
 import com.vexo.studio.ui.components.LocalFullscreenOverlayHolds
 import com.vexo.studio.ui.components.StudioIcons
@@ -222,8 +221,8 @@ internal fun FullscreenPlayback(
                     if (isLandscape && propertiesEnabled) {
                         Box(
                             Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(.42f)
-                                .padding(vertical = 5.dp).clip(palette.shape)
-                                .background(palette.panel.copy(alpha = .94f))
+                                .padding(start = 5.dp, top = 6.dp, bottom = 6.dp).clip(palette.shape)
+                                .background(palette.panel)
                                 .border(1.dp, palette.border, palette.shape)
                                 .testTag("fullscreen_playback_properties")
                         ) {
@@ -257,8 +256,6 @@ private fun EditorialFullscreenTransport(playback: PlaybackUiState, toggle: () -
                                         next: () -> Unit, seek: (Long) -> Unit, pick: () -> Unit) {
     val palette = LocalVexoPalette.current
     val hasAudio = playback.queue.isNotEmpty()
-    val duration = playback.durationMs.coerceAtLeast(1).toFloat()
-    var scrub by remember(playback.currentIndex) { mutableStateOf<Float?>(null) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = prev, enabled = hasAudio, modifier = Modifier.size(42.dp)) {
             Icon(Icons.Default.SkipPrevious, "Previous track")
@@ -275,10 +272,8 @@ private fun EditorialFullscreenTransport(playback: PlaybackUiState, toggle: () -
             Text(if (hasAudio) playback.trackMeta.title else "No track loaded",
                 style = MaterialTheme.typography.labelMedium, maxLines = 1, color = palette.textPrimary,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            Slider(value = (scrub ?: playback.positionMs.toFloat()).coerceIn(0f, duration),
-                modifier = Modifier.fillMaxWidth().height(24.dp), enabled = playback.durationMs > 0,
-                onValueChange = { scrub = it },
-                onValueChangeFinished = { scrub?.let { seek(it.toLong()) }; scrub = null }, valueRange = 0f..duration)
+            AuralisSeekBar(positionMs = playback.positionMs, durationMs = playback.durationMs,
+                onSeek = seek, modifier = Modifier.fillMaxWidth(), mediaKey = playback.currentIndex)
         }
         val seconds = playback.positionMs.coerceAtLeast(0) / 1000
         Text("${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}", style = MaterialTheme.typography.labelSmall,

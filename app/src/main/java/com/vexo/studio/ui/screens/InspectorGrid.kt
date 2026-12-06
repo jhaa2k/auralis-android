@@ -39,7 +39,7 @@ import androidx.compose.material.icons.filled.Texture
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewInAr
-import androidx.compose.material3.AlertDialog
+import com.vexo.studio.ui.components.AuralisAlertDialog as AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField

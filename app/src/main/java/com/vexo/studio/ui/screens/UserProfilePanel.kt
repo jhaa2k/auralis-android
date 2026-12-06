@@ -1,5 +1,6 @@
 package com.vexo.studio.ui.screens
 
+import com.vexo.studio.ui.components.AuralisAlertDialog as AlertDialog
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image

@@ -1,5 +1,6 @@
 package com.vexo.studio.ui.screens
 
+import com.vexo.studio.ui.components.AuralisClearDialogDim
 import android.graphics.Bitmap
 import android.graphics.Paint
 import androidx.compose.foundation.Image
@@ -78,6 +79,7 @@ internal fun DefaultPresetPicker(vm: StudioViewModel, onDismiss: () -> Unit) {
         onDismissRequest = { if (selected != null) selectedName = null else onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        AuralisClearDialogDim()
         Column(
             Modifier.testTag("default_presets_picker").padding(horizontal = 10.dp, vertical = 8.dp).widthIn(max = 550.dp)
                 .fillMaxWidth().fillMaxHeight(.83f).clip(palette.shape).background(palette.panel)

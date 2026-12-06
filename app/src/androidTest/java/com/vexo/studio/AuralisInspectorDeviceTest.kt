@@ -53,8 +53,12 @@ class AuralisInspectorDeviceTest {
             compose.onNode(hasContentDescription("Add layer") and hasClickAction()).performClick()
             clickInScroll("Shape")
             await(hasTestTag("auralis_inspector"))
+            val stage = compose.onNodeWithTag("auralis_stage").fetchSemanticsNode().boundsInWindow
+            val before = instrumentation.uiAutomation.previewPatch(stage)
             clickInScroll("All controls")
             await(chapters)
+            compose.onNodeWithTag("auralis_floating_panel").assertIsDisplayed()
+            assertPreviewStayedBright(before, instrumentation.uiAutomation.previewPatch(stage))
             clickInScroll("Placement and blend")
             await(detail)
 
