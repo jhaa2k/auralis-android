@@ -7,6 +7,10 @@ import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -105,30 +109,35 @@ internal fun AuralisCanvasDesk(
                 .then(if (sheet.isNotEmpty()) Modifier.clearAndSetSemantics {} else Modifier)) {
                 DeskMasthead(state.project.name, state.unsaved, export.isRunning, rename,
                     openMenu = { sheet = "Studio menu" }, openExport = { sheet = "Output" })
-                // Reserve a row rather than layering transient messages over the header.
-                (playback.errorMessage ?: state.statusBanner)?.let { message ->
-                    val error = playback.errorMessage != null ||
-                        message.contains("failed", ignoreCase = true) || message.contains("error", ignoreCase = true)
-                    val tint = if (error) colors.danger else colors.accent
-                    Surface(Modifier.fillMaxWidth().padding(bottom = 5.dp).testTag("auralis_status"),
-                        color = colors.panel, shape = RoundedCornerShape(9.dp),
-                        border = BorderStroke(1.dp, tint.copy(alpha = .38f))) {
-                        Row(Modifier.fillMaxWidth().padding(start = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.Info, null, tint = tint, modifier = Modifier.size(16.dp))
-                            Text(message, color = colors.textPrimary, style = MaterialTheme.typography.labelMedium,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f).padding(start = 7.dp))
-                            DeskIcon(Icons.Default.Close, "Dismiss message") {
-                                vm.clearBanner(); vm.playbackController.clearError()
-                            }
-                        }
-                    }
-                }
                 val stage: @Composable (Modifier) -> Unit = { m -> DeskStage(vm, state, playback, scene, settings, landscape, pickAudio, { sheet = "Canvas" }, m) }
                 val workbench: @Composable (Modifier) -> Unit = { m ->
                     Column(m) {
+                        // Feedback can reduce tool space, never the canvas size.
+                        (playback.errorMessage ?: state.statusBanner)?.let { message ->
+                            val error = playback.errorMessage != null ||
+                                message.contains("failed", ignoreCase = true) || message.contains("error", ignoreCase = true)
+                            val tint = if (error) colors.danger else colors.accent
+                            Surface(Modifier.fillMaxWidth().padding(bottom = 5.dp).testTag("auralis_status"),
+                                color = colors.panel, shape = RoundedCornerShape(9.dp),
+                                border = BorderStroke(1.dp, tint.copy(alpha = .38f))) {
+                                Row(Modifier.fillMaxWidth().padding(start = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Outlined.Info, null, tint = tint, modifier = Modifier.size(16.dp))
+                                    Text(message, color = colors.textPrimary, style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f).padding(start = 7.dp))
+                                    DeskIcon(Icons.Default.Close, "Dismiss message") {
+                                        vm.clearBanner(); vm.playbackController.clearError()
+                                    }
+                                }
+                            }
+                        }
                         Box(Modifier.weight(1f).fillMaxWidth()) {
-                            AnimatedContent(active, label = "workspace", modifier = Modifier.fillMaxSize()) { current ->
+                            AnimatedContent(
+                                targetState = active,
+                                modifier = Modifier.fillMaxSize(),
+                                transitionSpec = { (fadeIn(tween(160)) togetherWith fadeOut(tween(110))).using(null) },
+                                label = "workspace",
+                            ) { current ->
                                 when (current) {
                                     DeskTool.LAYERS -> DeskLayers(vm, state, comp, layer, onAdjust = { chooseTool(DeskTool.ADJUST) }, onAdd = { sheet = "Add layer" })
                                     DeskTool.ADJUST -> DeskInspector(vm, state, layer, pickImage, { sheet = "All controls" },
@@ -142,16 +151,18 @@ internal fun AuralisCanvasDesk(
                         DeskDock(active, chooseTool)
                     }
                 }
+                // Both slots fill an exact weighted allocation; active tool content cannot
+                // remeasure the stage or change the live surface's project aspect ratio.
                 if (layered) {
                     Row(Modifier.weight(1f).fillMaxWidth().padding(bottom = 6.dp).testTag("auralis_split"),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        stage(Modifier.weight(1.27f).fillMaxHeight())
-                        workbench(Modifier.weight(1f).fillMaxHeight())
+                        Box(Modifier.weight(1.27f).fillMaxHeight()) { stage(Modifier.fillMaxSize()) }
+                        Box(Modifier.weight(1f).fillMaxHeight()) { workbench(Modifier.fillMaxSize()) }
                     }
                 } else {
-                    stage(Modifier.weight(1.03f))
+                    Box(Modifier.weight(1.03f).fillMaxWidth()) { stage(Modifier.fillMaxSize()) }
                     Spacer(Modifier.height(10.dp))
-                    workbench(Modifier.weight(1f).padding(bottom = 6.dp))
+                    Box(Modifier.weight(1f).fillMaxWidth().padding(bottom = 6.dp)) { workbench(Modifier.fillMaxSize()) }
                 }
             }
             if (sheet.isNotEmpty()) {

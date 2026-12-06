@@ -16,6 +16,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.vexo.studio.ui.StudioViewModel
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -40,6 +41,7 @@ class AudioFilesGridDeviceTest {
             var draftId: String? = null
             try {
                 showTag("auralis_stage")
+                val canvasBounds = compose.onNodeWithTag("auralis_stage").fetchSemanticsNode().boundsInWindow
                 scenario.onActivity {
                     vm = ViewModelProvider(it)[StudioViewModel::class.java]
                     vm.createNewProject("Workspace card test")
@@ -49,6 +51,8 @@ class AudioFilesGridDeviceTest {
                     assertTrue(vm.uiState.value.statusBanner?.contains("Unsaved draft") == true)
                 }
                 showTag("auralis_status")
+                assertEquals("Status messages must not squeeze the canvas", canvasBounds,
+                    compose.onNodeWithTag("auralis_stage").fetchSemanticsNode().boundsInWindow)
                 compose.onNode(hasContentDescription("Studio menu") and hasClickAction()).assertIsDisplayed().performClick()
                 val library = compose.onNode(hasText("Project library", ignoreCase = true) and hasClickAction())
                 compose.waitUntil(15_000) { runCatching { library.assertIsDisplayed() }.isSuccess }

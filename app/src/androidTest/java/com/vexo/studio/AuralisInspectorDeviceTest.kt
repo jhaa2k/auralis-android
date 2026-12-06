@@ -2,6 +2,7 @@ package com.vexo.studio
 
 import android.Manifest
 import android.os.Build
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -53,7 +54,22 @@ class AuralisInspectorDeviceTest {
             compose.onNode(hasContentDescription("Add layer") and hasClickAction()).performClick()
             clickInScroll("Shape")
             await(hasTestTag("auralis_inspector"))
-            val stage = compose.onNodeWithTag("auralis_stage").fetchSemanticsNode().boundsInWindow
+            // Set a bright, solid background so this assertion measures dimming, not a
+            // moving visualizer or a screenshot captured before GL draws the new scene.
+            scenario.onActivity {
+                val vm = ViewModelProvider(it)[StudioViewModel::class.java]
+                vm.setCanvasBackground(vm.uiState.value.project.canvas.copy(
+                    backgroundColorArgb = 0xFF507090.toInt(), backgroundOpacity = 1f,
+                    backgroundGradientEnabled = false,
+                ))
+            }
+            lateinit var stage: Rect
+            compose.waitUntil(15_000) {
+                runCatching {
+                    stage = scenario.previewSurfaceOnScreen().second
+                    instrumentation.uiAutomation.previewPatch(stage) > 90f
+                }.getOrDefault(false)
+            }
             val before = instrumentation.uiAutomation.previewPatch(stage)
             clickInScroll("All controls")
             await(chapters)

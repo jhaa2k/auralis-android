@@ -9,7 +9,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -56,7 +56,7 @@ internal fun AuralisSeekBar(
     Slider(
         value = scrubbing ?: position,
         enabled = enabled,
-        modifier = modifier.heightIn(min = 48.dp).semantics { contentDescription = "Seek position" },
+        modifier = modifier.height(48.dp).semantics { contentDescription = "Seek position" },
         interactionSource = interactions,
         onValueChange = { scrubbing = it },
         onValueChangeFinished = {
@@ -67,8 +67,9 @@ internal fun AuralisSeekBar(
             }
         },
         thumb = {
-            // The thumb keeps a stable measured width when the focus feedback appears.
-            Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) {
+            // Material lays out the input and accessibility bounds from its tallest slot.
+            // Keep the measured thumb 48dp high, but draw only its compact center.
+            Box(Modifier.width(14.dp).height(48.dp), contentAlignment = Alignment.Center) {
                 if (enabled && (dragged || focused || pressed)) {
                     Box(Modifier.size(14.dp).background(palette.accent.copy(alpha = .25f), CircleShape))
                 }

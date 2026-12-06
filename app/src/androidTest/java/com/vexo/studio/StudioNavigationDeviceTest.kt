@@ -1,6 +1,7 @@
 package com.vexo.studio
 
 import android.Manifest
+import android.content.pm.ActivityInfo
 import android.os.Build
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -12,6 +13,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.vexo.studio.model.LayerType
 import com.vexo.studio.ui.StudioViewModel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,12 +59,13 @@ class StudioNavigationDeviceTest {
             await(hasTestTag("auralis_looks"))
             await(caption("Lithograph"))
             val canvasBefore = compose.onNodeWithTag("auralis_stage").fetchSemanticsNode().boundsInWindow
-            val brightnessBefore = inst.uiAutomation.previewPatch(canvasBefore)
+            val surfaceBefore = activity.previewSurfaceOnScreen().second
+            val brightnessBefore = inst.uiAutomation.previewPatch(surfaceBefore)
             compose.onNode(caption("Lithograph") and hasClickAction()).performClick()
             await(caption("Apply look"))
             compose.onNodeWithTag("auralis_preset_overlay").assertIsDisplayed()
             compose.onNodeWithTag("auralis_looks").assertExists()
-            assertPreviewStayedBright(brightnessBefore, inst.uiAutomation.previewPatch(canvasBefore))
+            assertPreviewStayedBright(brightnessBefore, inst.uiAutomation.previewPatch(surfaceBefore))
             compose.onNode(caption("Cancel") and hasClickAction()).performClick()
             compose.onNodeWithTag("auralis_preset_overlay").assertDoesNotExist()
             assertEquals(canvasBefore, compose.onNodeWithTag("auralis_stage").fetchSemanticsNode().boundsInWindow)
@@ -81,6 +84,35 @@ class StudioNavigationDeviceTest {
             await(hasTestTag("auralis_stage"))
             compose.onNodeWithTag("auralis_output").performClick()
             compose.onNode(caption("Render MP4")).performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    @Test fun dockSwitchingKeepsTheSameNativePreviewInPortraitAndLandscape() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        if (Build.VERSION.SDK_INT >= 33) {
+            inst.uiAutomation.grantRuntimePermission(inst.targetContext.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { activity ->
+            await(hasTestTag("auralis_stage"))
+            fun switchTools() {
+                compose.waitUntil(30_000) { runCatching { activity.previewSurfaceOnScreen() }.isSuccess }
+                val initialStage = compose.onNodeWithTag("auralis_stage").fetchSemanticsNode().boundsInWindow
+                val (initialView, initialSurface) = activity.previewSurfaceOnScreen()
+                for ((tool, panel) in listOf("adjust" to "auralis_inspector", "looks" to "auralis_looks",
+                    "sound" to "auralis_sound", "layers" to "auralis_layers")) {
+                    compose.onNodeWithTag("auralis_tool_$tool").performClick().assertIsSelected()
+                    await(hasTestTag(panel))
+                    val (view, surface) = activity.previewSurfaceOnScreen()
+                    assertSame("Switching to $tool must not recreate the preview", initialView, view)
+                    assertEquals("GL surface when selecting $tool", initialSurface, surface)
+                    assertEquals("Stage when selecting $tool", initialStage,
+                        compose.onNodeWithTag("auralis_stage").fetchSemanticsNode().boundsInWindow)
+                }
+            }
+            switchTools()
+            activity.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            await(hasTestTag("auralis_split"))
+            switchTools()
         }
     }
 }
