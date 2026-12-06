@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import com.vexo.studio.ui.theme.StudioText as Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.delay
 import com.vexo.studio.ui.theme.LocalVexoPalette
 import androidx.compose.foundation.layout.fillMaxSize
@@ -63,7 +64,8 @@ fun VexoPreviewSurface(
     showDiagnostics:Boolean=false,
     adaptiveQuality:Boolean=false,
     glassBlurDp:Float?=null,
-    onGlassFrame:((Bitmap?)->Unit)?=null
+    onGlassFrame:((Bitmap?)->Unit)?=null,
+    sceneFrames: StateFlow<RenderSceneSnapshot?>? = null
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -87,7 +89,7 @@ fun VexoPreviewSurface(
             renderError=renderer.previewError
             if(adaptiveQuality&&resumed){
                 val failure=renderError!=null
-                if(failure||(continuousRendering&&currentPlaying&&d!==last)){
+                if(failure||(continuousRendering&&(sceneFrames?.value?.isPlaying ?: currentPlaying)&&d!==last)){
                     effectiveScale=controller.observe(d.fps,d.cpuFrameMs,failure,controller.framebufferPressure(d.framebufferBytes,lowRamPreview))
                 }
             }
@@ -162,12 +164,26 @@ fun VexoPreviewSurface(
     }
 
     // Publish the newest snapshot immediately; request frames at the selected cadence.
-    LaunchedEffect(sceneSnapshot,resumed){if(resumed&&sceneSnapshot!=null)renderer.submitSnapshot(sceneSnapshot)}
+    LaunchedEffect(sceneSnapshot,resumed){if(resumed&&sceneFrames==null&&sceneSnapshot!=null)renderer.submitSnapshot(sceneSnapshot)}
     val currentSnapshot by rememberUpdatedState(sceneSnapshot)
     LaunchedEffect(sceneSnapshot,continuousRendering,glView,resumed){
-        if(resumed&&!continuousRendering&&sceneSnapshot!=null){renderer.submitSnapshot(sceneSnapshot);glView.requestRender()}
+        if(resumed&&sceneFrames==null&&!continuousRendering&&sceneSnapshot!=null){renderer.submitSnapshot(sceneSnapshot);glView.requestRender()}
     }
-    LaunchedEffect(targetFps,continuousRendering,glView,resumed){
+    // Do not observe live GL snapshots as Compose state. Only the render loop needs
+    // them; recomposing the AndroidView at analysis frequency can starve UI input.
+    LaunchedEffect(sceneFrames, continuousRendering, glView, resumed) {
+        if (sceneFrames != null && resumed && !continuousRendering) {
+            var last: RenderSceneSnapshot? = null
+            sceneFrames.collect { snapshot ->
+                if (snapshot != null && snapshot != last) {
+                    last = snapshot
+                    renderer.submitSnapshot(snapshot)
+                    glView.requestRender()
+                }
+            }
+        }
+    }
+    LaunchedEffect(targetFps,continuousRendering,glView,resumed,sceneFrames){
         if(!resumed||!continuousRendering)return@LaunchedEffect
         val intervalNs=1_000_000_000L/targetFps.coerceIn(15,60)
         var nextRequest=System.nanoTime()
@@ -175,7 +191,7 @@ fun VexoPreviewSurface(
         var lastRequestedSerial=-1L
         var lastRequestNs=0L
         while(true){
-            val snap=currentSnapshot
+            val snap=sceneFrames?.value ?: currentSnapshot
             val serial=renderer.previewFrameSerial
             if(snap!=null&&(continuousRendering||snap!==last)&&PreviewResourcePolicy.shouldRequestFrame(serial,lastRequestedSerial,System.nanoTime()-lastRequestNs)){
                 renderer.submitSnapshot(snap);glView.requestRender();last=snap;lastRequestedSerial=serial;lastRequestNs=System.nanoTime()

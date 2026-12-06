@@ -299,10 +299,10 @@ private fun DeskStage(
 @Composable
 private fun DeskRender(vm: StudioViewModel, ratio: AspectRatioPreset, scene: StateFlow<RenderSceneSnapshot?>,
                        settings: AppSettings, playing: Boolean) {
-    val frame by scene.collectAsState()
-    VexoPreviewSurface(ratio, frame, vm::updatePreviewTransform, Modifier.fillMaxSize(),
+    VexoPreviewSurface(ratio, null, vm::updatePreviewTransform, Modifier.fillMaxSize(),
         targetFps = settings.previewFps, renderScale = settings.previewScale, showDiagnostics = settings.showPreviewDiagnostics,
-        adaptiveQuality = settings.adaptivePreview, continuousRendering = playing || settings.pauseBehavior != PauseBehavior.FREEZE)
+        adaptiveQuality = settings.adaptivePreview, continuousRendering = playing || settings.pauseBehavior != PauseBehavior.FREEZE,
+        sceneFrames = scene)
 }
 
 @Composable

@@ -38,7 +38,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -297,11 +296,9 @@ private fun FullscreenCanvas(
     playing: Boolean,
     modifier: Modifier
 ) {
-    // Scene frames should invalidate the native preview, not the Properties/transport overlays.
-    val snapshot by sceneSnapshot.collectAsState()
     VexoPreviewSurface(
         aspectRatio = ratio,
-        sceneSnapshot = snapshot,
+        sceneSnapshot = null,
         onTransformGesture = onTransform,
         modifier = modifier,
         fillBounds = false,
@@ -309,6 +306,7 @@ private fun FullscreenCanvas(
         renderScale = settings.previewScale,
         showDiagnostics = settings.showPreviewDiagnostics,
         adaptiveQuality = settings.adaptivePreview,
-        continuousRendering = playing || settings.pauseBehavior != PauseBehavior.FREEZE
+        continuousRendering = playing || settings.pauseBehavior != PauseBehavior.FREEZE,
+        sceneFrames = sceneSnapshot
     )
 }

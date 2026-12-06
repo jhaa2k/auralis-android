@@ -6,6 +6,12 @@ set -uo pipefail
 # emulator so it cannot take input focus from playback and intercept test taps.
 adb shell settings put secure immersive_mode_confirmations confirmed || exit 1
 adb shell settings get secure immersive_mode_confirmations | tr -d '\r' | grep -qx confirmed || exit 1
+# Keep the Pixel 2 logical viewport while lowering pixel fill on software GL.
+# On the default 1080p surface slow CI guests skipped hundreds of input/UI frames.
+adb shell wm size 720x1280 || exit 1
+adb shell wm density 280 || exit 1
+adb shell wm size
+adb shell wm density
 result=0
 timeout --kill-after=30s 18m ./gradlew connectedDebugAndroidTest --stacktrace 2>&1 | tee instrumentation-output.txt || result=$?
 timeout --kill-after=5s 30s adb logcat -d -t 5000 > emulator-logcat.txt 2>&1 || true
