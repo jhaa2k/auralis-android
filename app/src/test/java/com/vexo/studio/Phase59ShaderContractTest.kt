@@ -17,9 +17,11 @@ class Phase59ShaderContractTest {
         assertEquals(2,Regex("uGradientTo\\.rgb\\*uGradientTo\\.a").findAll(shader).count())
     }
     @Test fun maskAndColorKeyAttenuateRgbAndAlphaTogether(){
-        val shader=VexoShaders.IMAGE_FRAGMENT
-        assertTrue(shader.contains("coverageTotal *= clamp(coverage,0.0,1.0)"))
-        assertTrue(shader.contains("coverageTotal *= mix(1.0, smoothstep"))
-        assertTrue(shader.contains("tex.a*coverageTotal*min(1.0,uGlowGain)"))
+        val shader = VexoShaders.IMAGE_FRAGMENT.filterNot(Char::isWhitespace)
+        assertTrue(shader.contains("coverageTotal*=clamp(coverage,0.0,1.0)"))
+        assertTrue(shader.contains("keyCoverage=mix(1.0,smoothstep(0.12*width,0.32*width,dist),min(strength,1.0))"))
+        assertTrue(shader.contains("outputAlpha=min(1.0,tex.a*keyCoverage*uKeyAlphaGain)"))
+        assertTrue(shader.contains("pixelGain=uKeyAlphaGain>1.0&&tex.a>0.0?outputAlpha/tex.a:keyCoverage"))
+        assertTrue(shader.contains("gl_FragColor=vec4(premul*uTint.rgb*coverageTotal*uGlowGain*pixelGain,outputAlpha*coverageTotal*min(1.0,uGlowGain))"))
     }
 }
